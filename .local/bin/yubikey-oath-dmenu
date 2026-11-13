@@ -59,6 +59,20 @@ otp_code () {
       { notify-send "No code for $account"; exit 1; }
 }
 
+# The "Touch Yubikey" notice: up while gopass waits for the touch (the gpg key on the YubiKey), closed once the
+# option's last gopass call has returned, worked or not, like ssh-askpass-rofi's touch notice. Both D-Bus calls have
+# a time limit, so a stuck notification daemon never holds up the menu; no id (no daemon) means nothing to close.
+# touch_close keeps the exit status of the command before it.
+touch_show () { touch_id=$(timeout 3 notify-send -p "Touch Yubikey" 2>/dev/null); }
+touch_close () {
+    rc=$?
+    case $touch_id in ''|*[!0-9]*) return $rc ;; esac
+    timeout 3 gdbus call --session --dest org.freedesktop.Notifications \
+        --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.CloseNotification "$touch_id" >/dev/null 2>&1
+    return $rc
+}
+
 otp_print () {
     otp_code
     printf '%s\n' "$code" | xdotool type --clearmodifiers --file - && xdotool key KP_Enter
@@ -73,36 +87,42 @@ otp_copy () {
 
 password_print () {
     website
-    notify-send "Touch Yubikey"
+    touch_show
     gopass show -o "websites/$account" | xdotool type --clearmodifiers --file - && xdotool key KP_Enter
+    touch_close
     notify-send "Printed password for:" "$account"
 }
 
 password_copy () {
     website
-    notify-send "Touch Yubikey"
+    touch_show
     gopass show -c "websites/$account" >/dev/null 2>&1
+    touch_close
 }
 
 username_print () {
     website
-    notify-send "Touch Yubikey"
+    touch_show
     gopass show -f "websites/$account" username | head -n 1 | xdotool type --clearmodifiers --file -
+    touch_close
     notify-send "Printed username for:" "$(echo $account | cut -d '/' -f 1)"
 }
 
 username_copy () {
     website
-    notify-send "Touch Yubikey"
+    touch_show
     gopass show -c -f "websites/$account" username >/dev/null 2>&1
+    touch_close
 }
 
+# one notice for both gopass calls (the second may want a touch too); it closes after the second
 user_pass_insert () {
     website
-    notify-send "Touch Yubikey"
+    touch_show
     gopass show -f "websites/$account" username | head -n 1 | xdotool type --clearmodifiers --file - && xdotool key Tab
     notify-send "Printed username for:" "$(echo $account | cut -d '/' -f 1)"
     gopass show -o "websites/$account" | xdotool type --clearmodifiers --file - && xdotool key KP_Enter
+    touch_close
     notify-send "Printed password for:" "$account"
 }
 

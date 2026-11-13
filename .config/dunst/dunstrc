@@ -495,11 +495,13 @@
 #    set_stack_tag = "volume"
 #
 
-# YubiKey touch prompts from ~/.local/bin/ssh-askpass-rofi: shown while the key waits for a touch, then closed by
-# the script, so they would fill the history
+# YubiKey touch prompts stay out of the history: they only matter while the key waits for a touch. Any app, any
+# summary ending in "touch your YubiKey" or "touch Yubikey": ssh-askpass-rofi "Touch your YubiKey", lidin-deploy
+# "lidin-deploy: touch your YubiKey", yubikey-oath-dmenu "Touch Yubikey". Without enable_posix_regex dunst matches
+# with fnmatch(3), flags 0: the whole summary, case-sensitive, hence the [Tt] classes and no trailing *. A notice
+# that only mentions touch and YubiKey ("Can you touch base about the YubiKey order?") is kept.
 [yubikey-touch]
-    appname = "ssh"
-    summary = "Touch your YubiKey"
+    summary = "*[Tt]ouch [Yy]*ubi[Kk]ey"
     history_ignore = yes
 
 # Summary-only notices: without this the format above leaves an empty line under the summary (dunst trims
