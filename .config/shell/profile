@@ -67,5 +67,3 @@ export PULS_MCP_TOKEN="$(grep -s '^PULS_MCP_TOKEN=' "$HOME/Documents/health-expo
 export PATH=$GOPATH/bin:$HOME/.local/share/mise/shims:$HOME/.local/share/npm/bin:$PATH
 
 . $CARGO_HOME/env
-
-. "$HOME/.local/share/../bin/env"
