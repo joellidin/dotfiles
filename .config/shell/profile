@@ -15,8 +15,11 @@ export BROWSER="zen"
 # Other program settings
 export SUDO_ASKPASS="$HOME/.local/bin/dmenupass"
 # ssh and ssh-add ask for key passphrases and YubiKey PINs on the rofi card when there is no terminal (i3's login
-# ssh-add, git from an editor); from a terminal they ask in the terminal (SSH_ASKPASS_REQUIRE unset, Joel's choice)
+# ssh-add, git from an editor); from a terminal they ask in the terminal (SSH_ASKPASS_REQUIRE unset, Joel's choice).
+# The unset matters: i3 and herdr's server, started before 2026-11-12, still hand SSH_ASKPASS_REQUIRE=prefer to new
+# shells, which sent terminal ssh prompts to the rofi card.
 export SSH_ASKPASS="$HOME/.local/bin/ssh-askpass-rofi"
+unset SSH_ASKPASS_REQUIRE
 # Use nvim as man pager
 export MANPAGER="nvim +Man!"
 export ZK_NOTEBOOK_DIR=$HOME/notes
