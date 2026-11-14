@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["google-auth>=2.30", "requests>=2.31"]
 # ///
-"""Fetch calendar events for the eww agenda, its month grid and the polybar next-event pill.
+"""Fetch calendar events for the eww agenda, its month grid and the bar's next event (scripts/calnext).
 
 Two Google calendars: the primary one and the Runna training plan, subscribed to inside Google Calendar (Other
 calendars, From URL), matched by a title containing "runna". One read-only login (scope calendar.readonly) covers
@@ -12,7 +12,7 @@ A source that fails this round keeps its last good events for up to a day; one t
 
 Reads everything on the 6-week grids of the previous, current and next month and writes ~/.cache/eww/calendar.json
 atomically, with
-  events         the events overlapping the next 7 days (the agenda; the polybar pill reads this key too)
+  events         the events overlapping the next 7 days (the agenda; scripts/calnext reads this key too)
   marks          {"YYYY-MM-DD": ["google", "runna"]} for every grid day with something on it (the grid's dots)
   window_events  the events behind those dots, over all three grids (the day picked in the grid lists them)
 then has eww reload the popup view (variable `calendar`).

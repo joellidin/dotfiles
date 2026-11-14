@@ -43,7 +43,7 @@ def windows():
         if n.get("type") == "workspace": ws = n.get("name", "")
         props = n.get("window_properties") or {}
         cls = props.get("class") or ""
-        if n.get("window") and cls.lower() not in ("polybar", "eww"):
+        if n.get("window") and cls.lower() != "eww":
             title = n.get("name") or cls
             icon = next((APP_ICONS[k] for k in (cls.lower(), (props.get("instance") or "").lower(), cls.lower().split(".")[-1]) if k in APP_ICONS), cls.lower())
             row(title[:90], "Window", icon, f"win\t{n['id']}", cls, f"workspace {ws}")

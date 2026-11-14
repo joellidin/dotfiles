@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""i3 workspaces and binding mode for the eww left bar (deflisten). Prints one JSON line now and again after each
+"""i3 workspaces and binding mode for the eww bar (deflisten). Prints one JSON line now and again after each
 i3 workspace, window or mode event (title and mark changes are ignored), only when something changed:
 {"ws": [{"num": 1, "state": "focused|occupied|visible|empty|urgent"}, ...], "mode": "default"}
 Workspaces 1..N are shown, N = the highest workspace that has a window or focus. Reconnects if i3 restarts."""

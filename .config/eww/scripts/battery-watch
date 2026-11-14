@@ -5,12 +5,11 @@
 #              shows at once), with a 60 s fallback; only changes are printed, and each is pushed into eww's `battery`
 #              (the quick-settings header)
 #   --json     print the object once
-#   --notify   no output: notify once at 10% on battery, as polybar's battery script did. One instance (a lock in
-#              $XDG_RUNTIME_DIR), started by i3 at login. Not part of the bar's listener, because eww stops that one
-#              while the bar is hidden with $mod+b, and the notice must still come
+#   --notify   no output: notify once at 10% on battery. One instance (a lock in $XDG_RUNTIME_DIR), started by i3 at
+#              login. Not part of the bar's listener, because eww stops that one while the bar is hidden with $mod+b,
+#              and the notice must still come
 # icon: a Material battery glyph from Symbols Nerd Font: on AC the battery carries the bolt (also at 100%), on battery
-# it shows the charge level. The bar colours it (aqua on AC, red at 15% and below). Ported from polybar's
-# scripts/battery, so the bar needs neither polybar nor its files.
+# it shows the charge level. The bar colours it (aqua on AC, red at 15% and below).
 B=/sys/class/power_supply/BAT0; A=/sys/class/power_supply/AC
 CHG=($'\U000F089C' $'\U000F0086' $'\U000F0087' $'\U000F0088' $'\U000F089D' $'\U000F0089' $'\U000F089E' $'\U000F008A' $'\U000F008B' $'\U000F0085')
 DIS=($'\U000F007A' $'\U000F007B' $'\U000F007C' $'\U000F007D' $'\U000F007E' $'\U000F007F' $'\U000F0080' $'\U000F0081' $'\U000F0082' $'\U000F0079')

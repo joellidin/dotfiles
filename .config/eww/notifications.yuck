@@ -1,8 +1,8 @@
 ;; ---------- notification center ----------
-;; A bell pill in the leftbar (the number of notifications in dunst's history; a crossed bell while do not disturb
-;; is on) opens a card with that history, newest first. scripts/notifications feeds both through one deflisten that
-;; wakes on dunst's D-Bus signals and re-reads the history (no polling). The leftbar is always open, so the listener
-;; always runs. In the card:
+;; The bell in the bar's system pill (bar.yuck: the number of notifications in dunst's history; a crossed bell while
+;; do not disturb is on) opens a card with that history, newest first. scripts/notifications feeds both through one
+;; deflisten that wakes on dunst's D-Bus signals and re-reads the history (no polling); eww runs it while the bar or
+;; the card is open. In the card:
 ;; - a click on a row (or its x) drops that notification from the history for good, Clear all drops them all.
 ;;   Nothing is shown again: a click used to history-pop it, and when that pop-up closed it was back in the list.
 ;; - the switch is scripts/dnd (pause level 50), the same state as the quick settings' "No alerts" toggle
@@ -14,13 +14,6 @@
 
 (defvar notify_open false)
 (deflisten notifs :initial '{"ok":false,"count":0,"dnd":false,"held":0,"items":[]}' "scripts/notifications listen")
-
-(defwidget notify-pill []
-  (eventbox :cursor "pointer" :timeout "5s" :onclick "scripts/toggle notify"
-    (box :class "pill notify ${notifs.dnd ? 'dnd' : ''} ${notifs.count > 0 ? 'some' : ''}" :space-evenly false
-         :spacing 12
-      (label :class "bell" :text {notifs.dnd ? "" : notifs.count > 0 ? "" : ""})
-      (label :class "ncount" :visible {notifs.count > 0} :text {notifs.count}))))
 
 ;; "now", "4 min", "2 h", "3 d" since t (Unix time)
 (defwidget notif-age [t]

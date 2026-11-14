@@ -4,7 +4,7 @@
   an event starting within the hour   {"text": "Standup in 12m", "kind": "near"}, "soon" from 10 minutes before
   else one running now                {"text": "Deep work until 15:30", "kind": "now"} (shown dimmed)
   else                                {"text": "", "kind": ""}, which hides the segment
-Same rules as polybar's scripts/calendar-next: an event starting within 10 minutes wins over a running one."""
+An event starting within 10 minutes wins over a running one."""
 import datetime as dt, json, os
 cache = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "eww/calendar.json")
 try:

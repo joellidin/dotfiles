@@ -2,7 +2,7 @@
 # The bar's audio pill (deflisten aud in bar.yuck): {"vol":60,"muted":false,"mic":true}, printed now and again on every
 # PipeWire sink, source or server event (pactl subscribe), only when it changed; never polls. vol and muted are the
 # default sink's, mic is true while the default source is muted. Each change is also pushed into eww's `vol` (the
-# quick-settings slider), as polybar's volume script did.
+# quick-settings slider).
 #   audio-watch scroll up|down   the pill's scroll: unmute and change the volume by 5%, like the volume keys
 eww=${EWW:-$HOME/.local/bin/eww}
 S=@DEFAULT_AUDIO_SINK@ M=@DEFAULT_AUDIO_SOURCE@

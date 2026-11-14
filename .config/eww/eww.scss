@@ -6,10 +6,9 @@
 .spin { animation: spin 0.9s linear infinite; color: $accent; }
 .still { color: $fg; }
 
-// left bar pills: same height, radius and colours as the polybar pills (44 px, radius 22). At Xft.dpi 176 GTK gives
-// these labels ~51 px of line height, which stretched the pills; the negative margins let the labels shrink to the
-// 44 px pill (GTK3 does not clip label text to its allocation) so contents centre like the polybar pills.
-.leftbar { background-color: transparent; }
+// bar pills: 44 px tall, radius 22. At Xft.dpi 176 GTK gives these labels ~51 px of line height, which stretched the
+// pills; the negative margins let the labels shrink to the 44 px pill (GTK3 does not clip label text to its
+// allocation) so contents centre.
 .pill { background-color: $bg; border-radius: 22px; min-height: 44px; padding: 0 22px; }
 .pill label { margin-top: -12px; margin-bottom: -12px; }
 .pill.kbd { padding: 0 18px; }

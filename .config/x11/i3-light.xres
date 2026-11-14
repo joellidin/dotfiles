@@ -12,7 +12,7 @@ i3wm.base09: #884900
 i3wm.base0A: #6f5500
 i3wm.base0B: #006800
 i3wm.base0C: #005e8b
-! accent, read by rofi, eww, polybar and i3 title bars: muted plum instead of Modus blue
+! accent, read by rofi, eww, dunst and i3 title bars: muted plum instead of Modus blue
 i3wm.base0D: #70445b
 i3wm.base0E: #721045
 i3wm.base0F: #884900
@@ -20,7 +20,7 @@ i3wm.base0F: #884900
 i3wm.wsfocus_border: #eee2e9
 i3wm.wsfocus_bg: #eee2e9
 i3wm.wsfocus_fg: #70445b
-! polybar pill background and text (read by ~/.config/polybar/config.ini)
+! pill background and text: eww's $bg and $fg (eww/scripts/colors); rofi and dunst gen-colors read i3wm.pill too
 i3wm.pill: #fbf7f0
 i3wm.pillfg: #595959
 ! focused window border: muted plum, the accent mixed into the background to the same contrast against an

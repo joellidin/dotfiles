@@ -6,8 +6,8 @@
 #                                  and bar-launch
 #   bar-control fullscreen-toggle  $mod+f: i3's fullscreen toggle (the binding keeps calling this)
 #   bar-control watch              nothing left to watch: exits at once (for an i3 config that still starts it)
-# The bar is an i3 dock with struts, as polybar was: i3 reserves the strip and a fullscreen window covers the bar, so
-# nothing has to close it for fullscreen any more (the old eww leftbar was override-redirect and always on top).
+# The bar is an i3 dock with struts: i3 reserves the strip and a fullscreen window covers the bar, so nothing has to
+# close it for fullscreen.
 eww="$HOME/.local/bin/eww"
 run="${XDG_RUNTIME_DIR:-/tmp}"
 flag="$run/bar-hidden"        # exists while the bar is hidden by toggle
@@ -22,14 +22,13 @@ locked() { flock -w 10 8 || return 1; "$@"; }
 # Open or close the bar to match the flag, calling "eww open/close" only when its state differs. The state is read
 # from eww every time, so changes made elsewhere are noticed. With $1 = wait a starting daemon gets 5 s; otherwise a
 # missing daemon means do nothing. This never starts a daemon (a plain "eww open" would, in the caller's cgroup), and
-# eww never inherits the lock fd. The old leftbar, if anything still opened it, is closed.
+# eww never inherits the lock fd.
 sync_once() {
   n=0  # without a daemon each call fails after 1 s (eww retries the socket), so 5 calls is about 5 s
   until aw=$("$eww" active-windows 2>/dev/null 8>&-); do
     [ "$1" = wait ] && [ $n -lt 4 ] || return 1
     n=$((n + 1))
   done
-  case "$nl$aw" in *"${nl}leftbar:"*) "$eww" close leftbar >/dev/null 2>&1 8>&- ;; esac
   case "$nl$aw" in *"${nl}bar:"*) is=open ;; *) is=closed ;; esac
   if [ -e "$flag" ]; then want=closed; else want=open; fi
   [ "$is" = "$want" ] && return 0

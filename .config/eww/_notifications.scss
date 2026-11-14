@@ -1,14 +1,6 @@
-// notification center (notifications.yuck): the bell pill in the leftbar and the history card. It reuses the popup
+// notification center (notifications.yuck): the history card; the bell is styled in _bar.scss. It reuses the popup
 // card (.popup: 24 px radius, $base02 border), the agents rows' look (tinted row, 7 px status bar) and the accent for
 // "on". A label needs its own colour and size: the `*` rule in eww.scss would win over inheritance.
-
-// pill: an outlined bell while the history is empty, a bell and the count otherwise, the crossed bell in the accent
-// while do not disturb is on
-.pill.notify { padding: 0 20px; }
-.pill.notify .bell { font-size: 21px; color: $base03; }
-.pill.notify.some .bell { color: $fg; }
-.pill.notify.dnd .bell { color: $accent; }
-.pill.notify .ncount { font-size: 19px; }
 
 .popup.notify { min-width: 544px; }
 .nhcount { font-size: 15px; color: $base04; background-color: $base02; border-radius: 10px; padding: 1px 10px; }

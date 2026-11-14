@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keyboard layout flag for the always-on eww `kbd` pill (eww renders emoji flags; polybar cannot).
+# Keyboard layout flag (an emoji) for the bar's `kbd` pill.
 #   (no args)  print the flag for the current layout
 #   cycle      switch layout, update the pill, re-apply key remaps (bound to $mod+Ctrl+space and the pill click)
 #   refresh    push the current flag into eww

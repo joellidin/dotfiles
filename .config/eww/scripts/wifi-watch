@@ -1,8 +1,8 @@
 #!/bin/sh
 # The bar's Wi-Fi pill (deflisten net in bar.yuck): {"state":"on|connecting|off","ssid":"..."}, printed now and again
-# whenever NetworkManager reports a change (nmcli monitor), only when it changed; never polls. Same logic as polybar's
-# scripts/wifi: the SSID comes from the kernel via iw (instant and right on this USB adapter, where NetworkManager's
-# own view lagged), and while NetworkManager connects the pill says so.
+# whenever NetworkManager reports a change (nmcli monitor), only when it changed; never polls. The SSID comes from
+# the kernel via iw (instant and right on this USB adapter, where NetworkManager's own view lagged), and while
+# NetworkManager connects the pill says so.
 last=""
 status() {
   iface=$(iw dev 2>/dev/null | awk '/Interface/{print $2; exit}')

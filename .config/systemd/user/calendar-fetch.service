@@ -1,5 +1,5 @@
 [Unit]
-Description=Fetch calendar events for the eww agenda and the polybar next-event pill
+Description=Fetch calendar events for the eww agenda and the bar's next event
 Documentation=file://%h/.local/bin/calendar-fetch
 
 [Service]

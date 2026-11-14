@@ -1,7 +1,5 @@
 ;; eww widgets for the top bar (X11, i3).
-;; - bar (bar.yuck): one full-width i3 dock with every pill; it replaced polybar and the leftbar window.
-;; - leftbar (below): the old top-left window (workspace dots, herdr agents, keyboard flag), kept so the switch can
-;;   be reverted while polybar's files are still around.
+;; - bar (bar.yuck): one full-width i3 dock with every pill.
 ;; - popups (calendar, agents, wifi, control, notify) are opened by scripts/toggle <name> under their pill;
 ;;   scripts/outside-watch closes them on a click outside (it only listens to clicks, nothing covers the screen).
 ;; - eww kills an :onclick command after 200ms unless the widget sets :timeout; every slow action sets one.
@@ -33,7 +31,7 @@
 (defpoll calendar   :interval "60s" :run-while calendar_open :initial '{"title":"","month":"","empty":"","preview":[],"more":[],"more_count":0,"more_hidden":0,"more_tail":[],"ongoing":[],"months":[],"day_rows":{},"day_more":{},"day_titles":{},"connected":false,"status":""}' "scripts/calendar")
 (defpoll wifi       :interval "5s" :run-while wifi_open    :initial '{"enabled":true,"active":"","networks":[]}' "scripts/wifi")
 
-;; ---------- left bar: workspaces, agents, keyboard flag ----------
+;; ---------- the bar's left group: workspaces, agents, keyboard flag ----------
 (deflisten wsdata :initial '{"ws":[],"mode":"default"}' "scripts/workspaces")
 (defpoll agentcount :interval "3s" :initial '{"blocked":0,"done":0,"working":0}' "scripts/agents-count")
 
@@ -59,32 +57,14 @@
           (box :class "ws-dot ws-${w.state}" :valign "center"))))
     (label :class "mode" :visible {d.mode != "default"} :text {d.mode})))
 
-;; a saved alternative animation, Slide: swap (ws-row :d wsdata) below for (ws-row-slide :d wsdata)
+;; a saved alternative animation, Slide: swap (ws-row :d wsdata) in bar.yuck for (ws-row-slide :d wsdata)
 (include "./droplet-slide.yuck")
 
-;; the notification center: its card and the old bell pill (notify-pill, used by the leftbar below; the top bar
-;; draws the bell inside its system pill)
+;; the notification center: its card (the bell is in the bar's system pill)
 (include "./notifications.yuck")
 
-;; the top bar (window `bar`), which replaced polybar and the leftbar window below
+;; the top bar (window `bar`)
 (include "./bar.yuck")
-
-(defwidget leftbar-w []
-  (box :class "leftbar" :space-evenly false :spacing 15 :halign "start" :valign "center"
-    (ws-row :d wsdata)
-    (eventbox :cursor "pointer" :timeout "5s" :onclick "scripts/toggle agents"
-      (box :class "pill agents" :space-evenly false :spacing 18
-        (label :class "ag blocked" :visible {agentcount.blocked > 0} :text " ${agentcount.blocked}")
-        (label :class "ag done"    :visible {agentcount.done > 0}    :text " ${agentcount.done}")
-        (label :class "ag working" :visible {agentcount.working > 0} :text " ${agentcount.working}")
-        (label :class "ag none"    :visible {agentcount.blocked + agentcount.done + agentcount.working == 0} :text "")))
-    (notify-pill)
-    (eventbox :cursor "pointer" :timeout "5s" :onclick "scripts/kbd cycle"
-      (box :class "pill kbd" (label :class "flag" :text kbd)))))
-
-(defwindow leftbar :monitor 0 :stacking "fg" :wm-ignore true
-  :geometry (geometry :x "10px" :y "10px" :width "1100px" :height "44px" :anchor "top left")
-  (leftbar-w))
 
 (defwidget close-btn []
   (button :class "close" :timeout "5s" :onclick "scripts/toggle close-all" ""))

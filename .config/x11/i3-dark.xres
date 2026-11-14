@@ -12,7 +12,7 @@ i3wm.base09: #fe8019
 i3wm.base0A: #fabd2f
 i3wm.base0B: #b8bb26
 i3wm.base0C: #8ec07c
-! accent, read by rofi, eww, polybar and i3 title bars: pale rose instead of gruvbox blue
+! accent, read by rofi, eww, dunst and i3 title bars: pale rose instead of gruvbox blue
 i3wm.base0D: #d6a0ae
 i3wm.base0E: #d3869b
 i3wm.base0F: #d65d0e
@@ -20,7 +20,7 @@ i3wm.base0F: #d65d0e
 i3wm.wsfocus_border: #493b43
 i3wm.wsfocus_bg: #493b43
 i3wm.wsfocus_fg: #d6a0ae
-! polybar pill background and text (read by ~/.config/polybar/config.ini)
+! pill background and text: eww's $bg and $fg (eww/scripts/colors); rofi and dunst gen-colors read i3wm.pill too
 i3wm.pill: #3c3836
 i3wm.pillfg: #d5c4a1
 ! focused window border: muted rose, the accent mixed into the background to the same contrast against an

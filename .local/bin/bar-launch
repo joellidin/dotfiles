@@ -1,7 +1,7 @@
 #!/bin/sh
 # bar-launch: bring the top bar (eww window `bar`, ~/.config/eww/bar.yuck) up and in line with $mod+b: start the eww
 # daemon through i3 when none answers, then bar-control sync. Run by i3 (exec_always) and by
-# ~/.config/theme-mode/hooks.d/70-i3; safe to run any time. It replaced polybar-launch, which stays for a revert.
+# ~/.config/theme-mode/hooks.d/70-i3; safe to run any time.
 eww="$HOME/.local/bin/eww"
 # Started by i3, the daemon belongs to the desktop session in its own process group, whoever runs this script.
 # Started directly from the theme hook it would sit in darkman.service's cgroup and the hook's process group.

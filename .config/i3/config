@@ -56,8 +56,8 @@ for_window [instance="dropdown_tmuxdd"] border pixel 3
 for_window [instance="dropdown_dropdowncalc"] border pixel 2
 for_window [instance="dropdown_*"] move position center
 
-# i3bar replaced by polybar on 2026-11-08, polybar by one eww bar in 2026-11 (~/.config/eww/bar.yuck, an i3 dock
-# started by bar-launch, exec_always further down). The old bar block is kept commented out for an easy revert.
+# The top bar is an eww window (~/.config/eww/bar.yuck), an i3 dock started by bar-launch (exec_always further
+# down). The old i3bar block is kept commented out for an easy revert.
 # bar {
 #         font pango:SauceCodePro Mono 10, FontAwesome 10
 #         status_command i3blocks
