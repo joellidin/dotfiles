@@ -1,9 +1,13 @@
-#!/usr/bin/env python3
-"""Close the open eww popup when a mouse button is pressed anywhere outside it.
+#!/usr/bin/python3 -I
+"""Close the open eww popup when a mouse button is pressed anywhere outside it, or Escape is pressed.
 Started by scripts/toggle when a popup opens (pid in $XDG_RUNTIME_DIR/eww-outside-watch.pid), killed when it closes.
 It only *reads* raw XInput2 button events (xinput test-xi2 --root): nothing covers the screen and the click still
-reaches whatever was clicked. Clicks on the bar strip (top 64 px) are left to the bar's own pills."""
-import os, re, signal, subprocess, sys
+reaches whatever was clicked. Clicks on the bar strip (top 64 px) are left to the bar's own pills.
+Escape is different: it is grabbed on the root window for as long as this watcher runs, so it closes the popup and
+reaches nothing else (Escape in a Claude pane interrupts the agent). The X server drops the grab when this process
+exits. System python: the grab needs python3-xlib."""
+import os, re, signal, subprocess, sys, threading
+from Xlib import X, XK, display, error
 popup = sys.argv[1]
 toggle = os.path.join(os.path.dirname(os.path.abspath(__file__)), "toggle")
 pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "eww-outside-watch.pid")
@@ -17,6 +21,32 @@ def geometry():
     info = subprocess.run(["xwininfo", "-id", ids[0]], capture_output=True, text=True).stdout
     g = lambda k: int(re.search(k + r":\s+(-?\d+)", info).group(1))
     return g("Absolute upper-left X"), g("Absolute upper-left Y"), g("Width"), g("Height")
+
+def close_all():
+    # hand off detached: toggle kills this watcher first, which must not take the toggle down with it
+    subprocess.Popen([toggle, "close-all"], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def escape_closes():
+    """Grab Escape (with and without CapsLock and NumLock) and close the popup on the first press. A grab another
+    client already holds (BadAccess) is skipped: that client keeps its Escape."""
+    try:
+        d = display.Display()
+        root = d.screen().root
+        code = d.keysym_to_keycode(XK.XK_Escape)
+        if not code: return
+        for mods in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
+            root.grab_key(code, mods, True, X.GrabModeAsync, X.GrabModeAsync, onerror=error.CatchError(error.BadAccess))
+        d.sync()
+        while True:
+            e = d.next_event()
+            if e.type == X.KeyPress and e.detail == code:
+                close_all()
+                return
+    except Exception:
+        return   # no X, no grab: the click path still works
+
+threading.Thread(target=escape_closes, daemon=True).start()
 
 def pointer():
     out = subprocess.run(["xdotool", "getmouselocation", "--shell"], capture_output=True, text=True).stdout
@@ -36,9 +66,7 @@ try:
             if g is None: break
             gx, gy, gw, gh = g
             if gx <= x < gx + gw and gy <= y < gy + gh: continue
-            # hand off detached: toggle kills this watcher first, which must not take the toggle down with it
-            subprocess.Popen([toggle, "close-all"], start_new_session=True, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            close_all()
             break
 finally:
     proc.kill()
