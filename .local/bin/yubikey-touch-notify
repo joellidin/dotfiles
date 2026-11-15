@@ -1,0 +1,103 @@
+#!/usr/bin/python3 -I
+"""yubikey-touch-notify: show the "Touch your YubiKey" card while gpg waits for a touch (a commit signature, a
+decrypt), and close it once the key is touched.
+
+gpg shows nothing while the key blinks, and the touch window is about 15 s, so signatures timed out unnoticed. The
+waits are detected by yubikey-touch-detector (apt), which sends 5-byte events on its socket
+($XDG_RUNTIME_DIR/yubikey-touch-detector.socket, socket-activated): GPG_1 when a gpg operation starts waiting, GPG_0
+when it stops. Only those two are used: U2F_1 (ssh with the -sk keys, lidin-deploy) and MAC_1 already get a notice
+from the program that asks (ssh-askpass-rofi, lidin-deploy, yubikey-oath-dmenu).
+
+The card is critical like ssh-askpass-rofi's, with the same summary so dunst's [yubikey-touch] rule keeps it out of
+the bell list. It expires on its own a little after the touch window, so a lost GPG_0 cannot leave it up.
+
+Run by ~/.config/systemd/user/yubikey-touch-notify.service, started from ~/.config/i3/config.
+Test: RUN=~/.claude/plans/test-touch-notify.sh bash ~/.claude/plans/test-dunst.sh
+"""
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+SOCK = os.environ.get("YUBIKEY_TOUCH_SOCKET") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+                                                              "yubikey-touch-detector.socket")
+EXPIRE_MS = int(os.environ.get("YUBIKEY_TOUCH_EXPIRE_MS", "20000"))
+SUMMARY, BODY = "Touch your YubiKey", "gpg is waiting for a touch"
+BUS = ["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+       "org.freedesktop.Notifications"]
+
+
+def log(msg):
+    print(f"yubikey-touch-notify: {msg}", file=sys.stderr, flush=True)
+
+
+def show(replaces):
+    """Show the card (or refresh the one already up) and return its id, 0 when dunst did not answer."""
+    try:
+        r = subprocess.run(BUS + ["Notify", "susssasa{sv}i", "gpg", str(replaces), "", SUMMARY, BODY, "0",
+                                  "1", "urgency", "y", "2", str(EXPIRE_MS)],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"could not show the notice: {e}")
+        return 0
+    parts = r.stdout.split()
+    if r.returncode or len(parts) != 2 or not parts[1].isdigit():
+        log(f"could not show the notice: {r.stderr.strip() or r.stdout.strip()}")
+        return 0
+    return int(parts[1])
+
+
+def close(nid):
+    # the card may be gone already (clicked away, expired); dunst ignores an unknown id, and so do we
+    if nid:
+        subprocess.run(BUS + ["CloseNotification", "u", str(nid)], capture_output=True, timeout=5)
+
+
+def serve(conn):
+    """Follow one connection to the detector until it closes."""
+    nid, buf = 0, b""
+    try:
+        while True:
+            data = conn.recv(64)
+            if not data:
+                return
+            buf += data
+            while len(buf) >= 5:
+                event, buf = buf[:5], buf[5:]
+                if event == b"GPG_1":
+                    nid = show(nid)
+                elif event == b"GPG_0":
+                    close(nid)
+                    nid = 0
+    finally:
+        close(nid)  # the detector went away mid-wait: do not leave the card up
+
+
+def main():
+    # systemctl stop sends SIGTERM: exit through the finally in serve() so a card that is up gets closed
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    delay = 1
+    while True:
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            conn.connect(SOCK)
+        except OSError as e:
+            conn.close()
+            log(f"cannot reach {SOCK}: {e}; retrying in {delay}s")
+            time.sleep(delay)
+            delay = min(delay * 2, 30)
+            continue
+        delay = 1
+        with conn:
+            serve(conn)
+        log("the detector closed the connection; reconnecting")
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

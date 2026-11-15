@@ -1,0 +1,12 @@
+[Unit]
+Description=yubikey-touch-notify: a "Touch your YubiKey" card while gpg waits for a touch
+# Started by i3 (exec in ~/.config/i3/config): i3 sessions here never reach graphical-session.target. Connecting to
+# the detector's socket starts yubikey-touch-detector.service (apt; see its no-ssh-proxy.conf drop-in).
+Wants=yubikey-touch-detector.socket
+After=yubikey-touch-detector.socket
+
+[Service]
+ExecStart=%h/.local/bin/yubikey-touch-notify
+# it reconnects by itself when the detector restarts; this covers the notifier crashing
+Restart=always
+RestartSec=2
