@@ -22,6 +22,9 @@ export SSH_ASKPASS="$HOME/.local/bin/ssh-askpass-rofi"
 unset SSH_ASKPASS_REQUIRE
 # Use nvim as man pager
 export MANPAGER="nvim +Man!"
+# fzf in the terminal's own 16 colours, so it follows Ghostty's dark/light palette with no hook: magenta accent, the
+# current row marked by a bar and bold text, frame and counts dimmed.
+export FZF_DEFAULT_OPTS="--color=fg:-1,bg:-1,fg+:-1:bold,bg+:-1,gutter:-1,query:-1,hl:5,hl+:5:bold,prompt:5,pointer:5,marker:5,spinner:5,label:5:bold,info:-1:dim,border:-1:dim,separator:-1:dim,scrollbar:-1:dim,ghost:-1:dim --pointer=▌ --gutter=' '"
 export ZK_NOTEBOOK_DIR=$HOME/notes
 
 # ~/ Clean-up:

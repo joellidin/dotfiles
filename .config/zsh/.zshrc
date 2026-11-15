@@ -112,6 +112,21 @@ bindkey -M emacs "^ " globalias
 bindkey -M viins "^ " globalias
 bindkey -M viins "^R" fzf_history_search
 bindkey -M vicmd "^R" fzf_history_search
+# Ctrl-R as a card: newest first under the search line, 60% of the pane, a search icon and a hint while empty
+# (colours come from FZF_DEFAULT_OPTS in shell/profile). The plugin splits its EXTRA_ARGS on spaces, which breaks
+# quoted values like the label, so these go in through FZF_DEFAULT_OPTS (fzf honours quotes there) for this one
+# widget. Wrap only the plugin's own function: a re-sourced .zshrc reloads the plugin (wrap it again), but must
+# never wrap the wrapper.
+if (( $+functions[fzf_history_search] )) &&
+   [[ $functions[fzf_history_search] != *_fzf_history_search_plugin* ]]; then
+  functions[_fzf_history_search_plugin]=$functions[fzf_history_search]
+  fzf_history_search() {
+    local -x FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS --layout=reverse --height=60% --border=rounded"
+    FZF_DEFAULT_OPTS+=" --border-label=' history ' --border-label-pos=3 --margin=0,1 --padding=0,1"
+    FZF_DEFAULT_OPTS+=" --info=inline-right --prompt='"$''"  ' --ghost='search your history'"
+    _fzf_history_search_plugin "$@"
+  }
+fi
 
 # control-space to make a normal space
 bindkey -M emacs " " magic-space
