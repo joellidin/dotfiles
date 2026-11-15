@@ -1,0 +1,12 @@
+[Unit]
+Description=dunst-forget-dismissed: notices closed by hand stay out of dunst's history (the eww bell list)
+# Started by i3 (exec in ~/.config/i3/config): i3 sessions here never reach graphical-session.target.
+# No dependency on dunst.service: the watcher listens on the bus by dunst's well-known name, so it works before
+# dunst is D-Bus activated and across dunst restarts.
+
+[Service]
+ExecStart=%h/.local/bin/dunst-forget-dismissed
+# it exits when its dbus-monitor stops (the bus connection dropped or the monitor crashed); without a restart every
+# later click would go back into the bell list
+Restart=always
+RestartSec=1

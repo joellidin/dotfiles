@@ -359,6 +359,8 @@ exec --no-startup-id $HOME/.config/eww/scripts/battery-watch --notify
 exec --no-startup-id ssh-add $HOME/.ssh/id_ed25519_sk $HOME/.ssh/id_ed25519_sk_backup
 # new windows split the focused one along its longer side, a dwindle spiral (~/.config/systemd/user/autotiling.service)
 exec --no-startup-id systemctl --user start autotiling.service
+# notices closed with the mouse stay out of the eww bell list; timed-out ones stay in (~/.local/bin/dunst-forget-dismissed)
+exec --no-startup-id systemctl --user start dunst-forget-dismissed.service
 
 
 # workspace 1 output primary

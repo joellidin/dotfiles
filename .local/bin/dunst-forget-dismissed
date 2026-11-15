@@ -1,0 +1,94 @@
+#!/usr/bin/python3 -I
+"""dunst-forget-dismissed: notices you close by hand stay out of dunst's history, the eww bell list.
+
+dunst puts every closed notice into its history (~/.config/eww/scripts/notifications shows it as the bell list) and
+has no setting to skip the ones you clicked away. It does say why a notice closed, in NotificationClosed(id, reason):
+1 = timed out, 2 = dismissed by the user (any mouse button, also dunstctl close and close-all), 3 = the app closed it
+(CloseNotification). This removes every reason 2 notice from the history again, so the bell list keeps what timed out
+unseen and what apps closed themselves, as before.
+
+Why it is built this way:
+- dunst sends NotificationClosed only to the app that sent the notice (a unicast signal), so an ordinary match rule
+  never sees it. dbus-monitor becomes a bus monitor (BecomeMonitor), which sees messages addressed to others too.
+- The match rule names the sender by its well-known name, so the bus checks on every message that dunst sent it: no
+  other app can make this remove history entries, and it keeps working after dunst restarts with a new unique name.
+- Ordering: dunst emits the signal and then pushes the notice into its history in one function on its main thread
+  (queues_notification_close_id, dunst 1.12.2). The remove is a method call that the same thread handles only after
+  that function returns, so the entry is always there to remove. No sleep needed.
+- The remove uses busctl --auto-start=no: if dunst had just exited, a plain call would start it again.
+- Both use the session bus from the environment ($DBUS_SESSION_BUS_ADDRESS), never a fixed address, so the
+  off-screen test (a private bus) cannot reach the real session's dunst.
+
+Limit: a notice brought back with dunstctl history-pop sends no NotificationClosed when it closes again (dunst signals
+a notice's first close only), so clicking it away puts it back into the history. Nothing in this setup pops.
+
+Run by ~/.config/systemd/user/dunst-forget-dismissed.service, started from ~/.config/i3/config.
+Test: RUN=~/.claude/plans/test-dunst-click-action.sh bash ~/.claude/plans/test-dunst.sh
+"""
+import re
+import signal
+import subprocess
+import sys
+
+NAME, OBJ = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+RULE = ("type='signal',sender='org.freedesktop.Notifications',interface='org.freedesktop.Notifications',"
+        "member='NotificationClosed'")
+DISMISSED = 2
+UINT = re.compile(r"\s+uint32 (\d+)\s*")
+
+
+def log(msg):
+    print(f"dunst-forget-dismissed: {msg}", file=sys.stderr, flush=True)
+
+
+def forget(nid):
+    try:
+        r = subprocess.run(["busctl", "--user", "--auto-start=no", "call", NAME, OBJ, "org.dunstproject.cmd0",
+                            "NotificationRemoveFromHistory", "u", str(nid)],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"could not remove {nid} from the history: {e}")
+        return
+    if r.returncode:
+        log(f"could not remove {nid} from the history: {r.stderr.strip()}")
+
+
+def main():
+    # systemctl stop and the test send SIGTERM: turn it into SystemExit so the finally below stops dbus-monitor
+    # too, instead of leaving it running on the bus
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, lambda *_: sys.exit(0))
+    mon = subprocess.Popen(["dbus-monitor", "--session", RULE], stdout=subprocess.PIPE, text=True)
+    try:
+        # dbus-monitor prints a header line per message, then one indented line per argument. NotificationClosed
+        # is (uint32 id, uint32 reason); anything else (NameAcquired and the like) resets the parse.
+        args = None
+        for line in mon.stdout:
+            if not line[:1].isspace():
+                args = [] if line.startswith("signal ") and "member=NotificationClosed" in line else None
+                continue
+            if args is None:
+                continue
+            m = UINT.fullmatch(line)
+            if not m:
+                args = None
+                continue
+            args.append(int(m.group(1)))
+            if len(args) == 2:
+                nid, reason = args
+                args = None
+                if reason == DISMISSED:
+                    forget(nid)
+    finally:
+        mon.terminate()
+        try:
+            mon.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            mon.kill()
+    # dbus-monitor only stops on its own when the bus connection is gone; exit non-zero so systemd restarts this
+    log(f"dbus-monitor stopped (exit {mon.returncode})")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
