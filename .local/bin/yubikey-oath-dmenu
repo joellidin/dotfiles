@@ -40,8 +40,9 @@ website () {
 # (ykman reads the password from stdin when that is not a terminal), never as --password: arguments are
 # readable by every process (ps, /proc/PID/cmdline). printf is a shell builtin, so it never shows there either.
 otp_code () {
+    # Lazy grab can fail with exit 0 and no answer; grab before opening so failure cancels.
     pin=$(
-      rofi -password -dmenu -theme "$HOME/.config/rofi/password.rasi" -p "YubiKey PIN" </dev/null
+      rofi -password -dmenu -no-lazy-grab -theme "$HOME/.config/rofi/password.rasi" -p "YubiKey PIN" </dev/null
     ) || exit 0
     # gpg's scdaemon opens the YubiKey exclusively through pcscd, and while it does ykman finds no accounts.
     # Stop it to free the card; gpg starts it again when it next needs the key.

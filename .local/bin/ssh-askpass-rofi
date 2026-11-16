@@ -80,7 +80,8 @@ def rofi(args, rows=None):
     """Run rofi; return (exit code, stdout without its trailing newline)."""
     # -no-click-to-exit: Joel wants the SSH card to stay open on a click outside it. config.rasi keeps
     # click-to-exit: true so menus (and the sudo/gpg cards) still close that way.
-    cmd = ["rofi", "-dmenu", "-theme", THEME, "-pid", PIDFILE, "-no-click-to-exit"] + args
+    # Lazy grab can fail with exit 0 and no answer; grab before opening so failure cancels.
+    cmd = ["rofi", "-dmenu", "-no-lazy-grab", "-theme", THEME, "-pid", PIDFILE, "-no-click-to-exit"] + args
     r = subprocess.run(cmd, input=rows if rows is not None else "", capture_output=True, text=True)
     return r.returncode, r.stdout[:-1] if r.stdout.endswith("\n") else r.stdout
 

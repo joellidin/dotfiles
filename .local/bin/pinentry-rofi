@@ -76,7 +76,8 @@ class Session:
 
     def rofi(self, args, rows=None):
         """Run rofi; return (exit code, stdout without its one trailing newline)."""
-        cmd = ["rofi", "-dmenu", "-theme", THEME, "-pid", PIDFILE] + args
+        # Lazy grab can fail with exit 0 and no answer; grab before opening so failure cancels.
+        cmd = ["rofi", "-dmenu", "-no-lazy-grab", "-theme", THEME, "-pid", PIDFILE] + args
         try:
             r = subprocess.run(cmd, input=rows, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                stdin=None if rows is not None else subprocess.DEVNULL, text=True)
