@@ -8,5 +8,36 @@ set -euo pipefail
 # when bg changed some other way. Never let a failed check stop the lock.
 "$HOME/.local/bin/lockscreen-cache" || true
 
-# Lock with the cached image
-betterlockscreen -l blur
+# i3lock cannot lock while another X client holds the keyboard or pointer: it says "Cannot grab pointer/keyboard",
+# and the screen blanks but stays unlocked. rofi holds both while a menu or card is open, the SSH and gpg PIN cards
+# included, and ssh-agent can open one while nobody is at the laptop. So close this display's rofi before each try:
+# that cancels the card, and the program that asked can ask again after unlock. SIGTERM, not SIGINT: rofi exits 0
+# on SIGINT, which a PIN card's caller would take as an empty PIN.
+close_rofi() {
+  local p pids=()
+  [ -n "${DISPLAY:-}" ] || return 0
+  for p in $(pgrep -u "$UID" -x rofi); do
+    if grep -qzxF "DISPLAY=$DISPLAY" "/proc/$p/environ" 2>/dev/null; then pids+=("$p"); fi
+  done
+  [ ${#pids[@]} -gt 0 ] || return 0
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  for _ in {1..20}; do kill -0 "${pids[@]}" 2>/dev/null || return 0; sleep 0.1; done
+  kill -KILL "${pids[@]}" 2>/dev/null || true
+}
+
+# Lock with the cached image. betterlockscreen exits 0 even when i3lock could not grab, so i3lock's message is what
+# tells a failed try from an unlock. Something other than rofi can hold the grab for a moment (a drag, a card that
+# opened again), so try 4 times, about 2.5 s each and 1 s apart, then give up. i3lock writes to a file, not a pipe,
+# so nothing else can end the lock; the file is passed on to stderr after each try.
+err=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/i3-lock-custom.XXXXXX" 2>/dev/null) || err=/dev/null
+trap '[ "$err" = /dev/null ] || rm -f "$err"' EXIT
+for try in 1 2 3 4; do
+  close_rofi || true
+  rc=0
+  betterlockscreen -l blur 2>"$err" || rc=$?
+  cat "$err" >&2 || true
+  grep -q 'Cannot grab' "$err" || exit "$rc"
+  if [ "$try" -lt 4 ]; then sleep 1; fi
+done
+echo "i3-lock-custom: not locked, another X client holds the keyboard or pointer" >&2
+exit 1
