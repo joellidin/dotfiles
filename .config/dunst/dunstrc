@@ -505,6 +505,13 @@
     summary = "*[Tt]ouch [Yy]*ubi[Kk]ey"
     history_ignore = yes
 
+# Password notices stay out of the history too: gopass's own clipboard notices (app gopass) and the $mod+F10
+# menu's "Printed password for:" / "Copied oath for ..." (yubikey-oath-dmenu sends them as app gopass). They still
+# pop up as usual.
+[gopass]
+    appname = "gopass"
+    history_ignore = yes
+
 # Summary-only notices: without this the format above leaves an empty line under the summary (dunst trims
 # trailing whitespace, but the closing </span> follows the newline)
 [no-body]
