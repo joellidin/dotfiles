@@ -91,6 +91,8 @@ plugins=(
 
 # zcompdump clean up for oh-my-zsh
 export ZSH_COMPDUMP="$XDG_CACHE_HOME/zsh/zcompdump-$HOST-$ZSH_VERSION"
+# History file: set here and not exported (bash inheriting it would cut it)
+HISTFILE="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history"
 source $ZSH/oh-my-zsh.sh
 
 
@@ -172,8 +174,9 @@ command -v mise >/dev/null 2>&1 && eval "$(mise activate zsh)"
 
 
 # History settings
-export HISTSIZE=10000000
-export SAVEHIST=10000000
+HISTSIZE=10000000
+SAVEHIST=10000000
+typeset +x HISTFILE HISTSIZE SAVEHIST   # this login session still exports them until you log in again
 setopt BANG_HIST                 # Treat the '!' character specially during expansion.
 setopt EXTENDED_HISTORY          # Write the history file in the ":start:elapsed;command" format.
 setopt SHARE_HISTORY             # Share history between all sessions.
