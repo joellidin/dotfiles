@@ -32,20 +32,22 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_STATE_HOME="$HOME/.local/state"
-export XINITRC="${XDG_CONFIG_HOME:-$HOME/.config}/x11/xinitrc"
 # HISTFILE is set in ~/.config/zsh/.zshrc, not exported, so no other program writes into zsh's file
 #export XAUTHORITY="$XDG_RUNTIME_DIR/Xauthority" # This line will break some DMs.
-export NOTMUCH_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/notmuch-config"
-export GTK2_RC_FILES="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-2.0/gtkrc-2.0"
 export LESSHISTFILE="-"
 export WGETRC="${XDG_CONFIG_HOME:-$HOME/.config}/wget/wgetrc"
-export INPUTRC="${XDG_CONFIG_HOME:-$HOME/.config}/shell/inputrc"
 export ZDOTDIR="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
 export CARGO_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/cargo"
 export RUSTUP_HOME="${XDG_DATA_HOME-$HOME/.local/share}/rustup"
 # node (installed by mise)
 export NPM_CONFIG_USERCONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/npm/npmrc"
 export NODE_REPL_HISTORY="${XDG_DATA_HOME-$HOME/.local/share}/node_repl_history"
+export PYTHON_HISTORY="${XDG_STATE_HOME:-$HOME/.local/state}/python_history"
+export IPYTHONDIR="${XDG_CONFIG_HOME:-$HOME/.config}/ipython"
+export JUPYTER_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/jupyter"
+export TEXMFHOME="${XDG_DATA_HOME:-$HOME/.local/share}/texmf"
+export TEXMFVAR="${XDG_CACHE_HOME:-$HOME/.cache}/texlive/texmf-var"
+export TEXMFCONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/texlive/texmf-config"
 # flutter
 # export PATH="$PATH:$HOME/.local/src/flutter/bin"
 # export CHROME_EXECUTABLE="/usr/bin/brave-browser" # Wanted by flutter doctor
@@ -61,6 +63,8 @@ export GOPATH="${XDG_DATA_HOME-$HOME/.local/share}/go"
 export GOMODCACHE="${XDG_CACHE_HOME-$HOME/.cache}/go/mod"
 # kubectl
 export KUBECONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/kube/config"
+export KUBECACHEDIR="${XDG_CACHE_HOME:-$HOME/.cache}/kube"
+export DOCKER_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/docker"
 # oh-my-zsh
 export ZSH="$HOME/.local/src/oh-my-zsh"
 
