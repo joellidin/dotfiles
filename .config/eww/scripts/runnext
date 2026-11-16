@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""The next run for the bar's run pill (defpoll runnext in bar.yuck, every 60 s). Local files only, no network,
+no logging (the output can hold HR targets, which belong on Joel's screen only).
+
+Sources:
+  Runna feed copy  ~/.local/state/coach-timer/runna.ics (written by coach-timer; dates only, no start times)
+  plan files       ~/agents/running-coach/plans/YYYY-MM-DD.md (written by running-coach); the first line may be
+                   'BAR: <start>-<done> | <session> | <key target>', e.g. 'BAR: 05:50-06:35 | Tempo 6 km | 6k @ 3:55'
+  coach-timer      its state.json (prompted, delivered, missed, ...) and its own code, imported read-only, for
+                   whether a session is a key one and when its prep window opens (18:00 the evening before, or
+                   24 h before the start, whichever coach-timer is installed)
+
+Prints {"show", "state", "when", "session", "target", "mark", "note", "tip", "plan", "long"}: session is
+"9 km easy", target the plan's key target (BAR line) or "", when "Tmrw 05:50" (the time once a plan gives it).
+state is ready (plan file there), due (a plan is expected), late (overdue or missed), easy (no plan expected) or stale
+(no usable Runna copy); mark is its glyph. The pill shows session, target and mark; the day and start time are only
+in the tooltip (tip), whose first line starts "Tomorrow, Tue 17 Nov, 05:50". long is "session · target".
+A day's run stays until its done time (BAR line, else the plan's Done row, else start + 2 h, else 12:00).
+
+  runnext          the JSON above
+  runnext open     open the next run's plan in nvim (read-only) in a terminal (nothing without a plan)
+  runnext coach    raise running-coach's herdr pane, to ask about the session
+Tests (~/agents/config-lead/tests) set RUNNEXT_NOW, RUNNEXT_PLANS, RUNNEXT_STATE_DIR and RUNNEXT_COACH_TIMER, and
+RUNNEXT_DRY to print what open and coach would start."""
+import contextlib, importlib.util, io, json, os, re, subprocess, sys
+from datetime import date, datetime, timedelta, time as dtime
+from pathlib import Path
+
+HOME = Path.home()
+PLANS = Path(os.environ.get("RUNNEXT_PLANS", HOME / "agents/running-coach/plans"))
+STATE_DIR = Path(os.environ.get("RUNNEXT_STATE_DIR",
+                                Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "coach-timer"))
+COACH_TIMER = Path(os.environ.get("RUNNEXT_COACH_TIMER", HOME / "agents/running-coach/automation/coach_timer.py"))
+ACK_S, MAX_AGE_S, NO_PROMPT_S = 45 * 60, 48 * 3600, 3600  # coach-timer's values, used when its code is missing
+WORDS = {"TEMPO": "tempo", "INTERVALS": "intervals", "THRESHOLD": "threshold", "TIME_TRIAL": "time trial",
+         "RACE": "race", "FARTLEK": "fartlek", "HILLS": "hills", "EASY_RUN": "easy", "LONG_RUN": "long",
+         "RECOVERY_RUN": "recovery", "TAPER_INTERVALS": "intervals", "RACE_PACE": "race pace"}
+BAR = re.compile(r"^BAR:\s*(\d{1,2}:\d{2})\s*(?:-\s*(\d{1,2}:\d{2}))?\s*\|\s*([^|]+?)\s*\|\s*(.+?)\s*$")
+HHMM = re.compile(r"\b(\d{1,2}:\d{2})\b")
+
+
+def coach_timer():
+    """coach-timer's module, read-only (no bytecode written into its folder), or None."""
+    try:
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("coach_timer_ro", COACH_TIMER)
+        mod = importlib.util.module_from_spec(spec)
+        with contextlib.redirect_stdout(io.StringIO()):
+            spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+def hm(s):
+    return dtime.fromisoformat(s.zfill(5))
+
+
+def ics_events(text):
+    text = re.sub(r"\r?\n[ \t]", "", text)
+    for block in re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", text, re.S):
+        ev = {}
+        for line in block.splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                ev[k.split(";")[0]] = v
+        yield ev
+
+
+def feed(ct):
+    """({day: session}, copy mtime or None). A session: title, kind, km, hard (True, False or None), lines."""
+    path = STATE_DIR / "runna.ics"
+    try:
+        text, mtime = path.read_text(encoding="utf-8"), path.stat().st_mtime
+    except OSError:
+        return {}, None
+    verdicts = {}
+    if ct is not None:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                verdicts = {s["uid"]: s for s in ct.parse_feed(text)}
+        except Exception:
+            verdicts = {}
+    out = {}
+    for ev in ics_events(text):
+        uid, summary = ev.get("UID", ""), ev.get("SUMMARY", "")
+        if not uid.startswith("UPCOMING_PLAN_WORKOUT") or not summary.startswith("🏃"):
+            continue
+        try:
+            day = datetime.strptime(ev.get("DTSTART", "")[:8], "%Y%m%d").date()
+        except ValueError:
+            continue
+        desc = ev.get("DESCRIPTION", "").replace("\\n", "\n").replace("\\,", ",")
+        head, _, body = desc.split("📲")[0].partition("\n")
+        parts = [p.strip() for p in head.split("•")]
+        km = next((float(m[1]) for p in parts[1:] + [summary.split("•")[-1]]
+                   if (m := re.fullmatch(r"([\d.]+)\s*km", p.strip()))), None)
+        v = verdicts.get(uid, {})
+        if v.get("verdict") == "skip":
+            continue
+        s = {"title": summary.replace("🏃", "").split("•")[0].strip(), "km": km,
+             "kind": v.get("kind") or re.sub(r"\W+", "_", parts[0]).strip("_").upper(),
+             "hard": {"hard": True, "easy": False}.get(v.get("verdict")), "start": v.get("start"), "ct": v or None,
+             "lines": [l.strip() for l in body.split("\n") if l.strip()]}
+        out.setdefault(day, s)  # one run a day is all the pill shows; the first one wins
+    return out, mtime
+
+
+def plan(day):
+    """What the plan file for day says, or None: path, start, done, session, target, wake/eat/gel times, shoes, gel."""
+    path = PLANS / f"{day.isoformat()}.md"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    p = {"path": str(path), "start": None, "done": None, "session": None, "target": None, "times": [],
+         "shoes": None, "fuel": None}
+    first = next((l.strip() for l in lines if l.strip()), "")
+    if m := BAR.match(first):
+        p.update(start=m[1], done=m[2], session=m[3], target=m[4])
+    title = next((l for l in lines if l.startswith("# ")), "")
+    if not p["session"] and (m := re.match(r"#\s*[^,]+,\s*([^.]+)", title)):
+        p["session"] = m[1].strip()
+    in_tl = False
+    for l in lines:
+        s = l.strip()
+        if s.upper().startswith("TIMELINE"):
+            in_tl = True
+            continue
+        if in_tl and not s.startswith("|"):
+            if p["times"]:
+                in_tl = False
+            continue
+        if in_tl:
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if len(cells) < 2 or not (t := HHMM.search(cells[0])) or cells[0].lower().startswith("tonight"):
+                continue
+            what = cells[1].lower()
+            for key, words in (("wake", ("wake",)), ("eat", ("breakfast", "oats", "eat")),
+                               ("gel", ("gel", "maurten", "caf")), ("start", ("start",)), ("done", ("done",))):
+                if what.startswith(words) or (key in ("eat", "gel") and any(w in what for w in words)):
+                    if key not in [k for k, _ in p["times"]]:
+                        p["times"].append((key, t[1]))
+                    break
+    times = dict(p["times"])
+    p["start"] = p["start"] or times.get("start")
+    p["done"] = p["done"] or times.get("done")
+    for l in lines:
+        s = l.strip()
+        if not p["shoes"] and (m := re.match(r"SHOES:\s*(.+)", s, re.I)):
+            p["shoes"] = m[1].split(". ")[0].rstrip(".")
+        if not p["fuel"] and (m := re.match(r"-\s*Gel:\s*(.+)", s, re.I)):
+            p["fuel"] = "gel " + m[1].split(". ")[0].rstrip(".").lower()
+        if not p["fuel"] and (m := re.match(r"FUELLING:\s*(.+)", s, re.I)):
+            p["fuel"] = m[1].split(". ")[0].rstrip(".")
+    return p
+
+
+def short(title, kind=None, km=None, n=17):
+    """'9km Easy Run' -> '9 km easy', 'Tempo 6km' -> 'Tempo 6 km', long titles -> '18 km progressive'."""
+    t = re.sub(r"(\d)km\b", r"\1 km", title.strip())
+    t = re.sub(r"\s+Run$", "", t)
+    t = re.sub(r"\b(Easy|Long|Recovery|Progressive)\b", lambda m: m[0].lower(), t)
+    if len(t) > n and km:
+        word = "progressive" if "progressi" in title.lower() else WORDS.get(kind or "", (kind or "run").lower().replace("_", " "))
+        t = f"{km:g} km {word}"
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def dayword(day, today):
+    d = (day - today).days
+    return "Today" if d == 0 else "Tmrw" if d == 1 else f"{day:%a}" if d < 7 else f"{day:%a} {day.day}"
+
+
+def fmt(dt_):
+    return f"{dt_:%a} {dt_:%H:%M}"
+
+
+def sessions(now, ct):
+    """The runs from today on, each with its plan and status, sorted; finished ones today are left out."""
+    runs, copy_at = feed(ct)
+    try:
+        st = json.loads((STATE_DIR / "state.json").read_text()).get("days", {})
+    except (OSError, ValueError):
+        st = {}
+    today = now.date()
+    days = set(d for d in runs if d >= today)
+    for f in PLANS.glob("????-??-??.md") if PLANS.is_dir() else []:
+        try:
+            d = date.fromisoformat(f.stem)
+        except ValueError:
+            continue
+        if d >= today:
+            days.add(d)
+    ack = getattr(ct, "ACK_S", ACK_S)
+    out = []
+    for d in sorted(days):
+        r, p, e = runs.get(d), plan(d), st.get(d.isoformat(), {})
+        start = (p or {}).get("start") or (r or {}).get("start")
+        if p and p.get("done"):
+            done = datetime.combine(d, hm(p["done"]))
+        elif start:
+            done = datetime.combine(d, hm(start)) + timedelta(hours=2)
+        else:
+            done = datetime.combine(d, dtime(12, 0))
+        if now >= done:
+            continue
+        # coach-timer's own check of the day (a live feed read) wins over the copy's verdict
+        hard = {"hard": True, "easy": False, "none": False, "easy-or-none": False}.get(e.get("verdict"))
+        if hard is None:
+            hard = (r or {}).get("hard")
+        opens = None
+        if ct is not None and r and r.get("ct"):
+            try:
+                ct_start = ct.start_time([r["ct"]], d.isoformat())
+                opens = (ct.window(d.isoformat(), ct_start)[0] if hasattr(ct, "window") else
+                         datetime.combine(d - timedelta(days=1), ct.EVENING))
+            except Exception:
+                opens = None
+        ts = now.timestamp()
+        if p:
+            status, why = "ready", "plan ready"
+        elif e.get("by_hand") or e.get("delivered"):  # coach-timer counts it as prepared (e.g. mark-done)
+            status, why = "easy", "marked done in coach-timer, no plan file"
+        elif e.get("missed"):
+            status, why = "late", "no plan: coach-timer missed the prep window"
+        elif e.get("prompted") and ts - e["prompted"] >= ack:
+            status, why = "late", f"no plan yet: running-coach was asked at {datetime.fromtimestamp(e['prompted']):%H:%M}"
+        elif e.get("feed_fail_since"):
+            status, why = "late", f"no plan yet: Runna unreachable since {datetime.fromtimestamp(e['feed_fail_since']):%H:%M}"
+        elif hard and opens and not e.get("prompted") and ts - opens.timestamp() >= NO_PROMPT_S:
+            status, why = "late", f"no plan yet: its window opened {fmt(opens)}, no prompt so far"
+        elif hard and e.get("prompted"):
+            status, why = "due", f"plan being written (asked at {datetime.fromtimestamp(e['prompted']):%H:%M})"
+        elif hard:
+            status, why = "due", f"key session: plan comes from {fmt(opens)}" if opens and now < opens else "key session: plan due"
+        else:
+            status, why = "easy", "no plan expected" if hard is False else "no plan"
+        out.append({"day": d, "run": r, "plan": p, "status": status, "why": why, "start": start})
+    return out, copy_at
+
+
+def name(x):
+    """A row's short session name: the plan's own (never shortened with the Runna copy's km and type, which may
+    belong to the session a swap replaced), else Runna's."""
+    if x["plan"] and x["plan"].get("session"):
+        return short(x["plan"]["session"].split(",")[0])
+    r = x["run"] or {}
+    return short(r.get("title") or "run", r.get("kind"), r.get("km"))
+
+
+def build(now, ct):
+    rows, copy_at = sessions(now, ct)
+    stale = copy_at is None or now.timestamp() - copy_at > getattr(ct, "CACHE_MAX_AGE_S", MAX_AGE_S)
+    copy_line = f"Runna copy from {datetime.fromtimestamp(copy_at):%a %-d %b %H:%M}" if copy_at else "no Runna copy yet"
+    if not rows:
+        return dict(EMPTY, show=stale, session="no runs", long="no runs", tip=copy_line)
+    n = rows[0]
+    r, p, today = n["run"] or {}, n["plan"], now.date()
+    dw = dayword(n["day"], today)
+    session = name(n)
+    when = f"{dw} {n['start']}" if p and n["start"] else dw
+    target = (p or {}).get("target") or ""
+    state = n["status"]
+    mark = {"ready": "\U000F05E0", "due": "\uf017", "late": "\uf071"}.get(state, "")
+    if stale and state != "late":
+        state, mark = ("stale" if state != "ready" else state), (mark if state == "ready" else "?")
+    rel = {"Today": "Today, ", "Tmrw": "Tomorrow, "}.get(dw, "")
+    head = f"{rel}{n['day']:%a %-d %b}" + (f", {n['start']}" if p and n["start"] else "")
+    tip = [f"{head} · {(p or {}).get('session') or r.get('title') or 'run'} · {n['why']}"]
+    if p:
+        times = [f"{t} {k}" for k, t in p["times"] if k != "done"]
+        if p.get("done"):
+            times.append(f"{p['done']} done")
+        if times:
+            tip.append(" · ".join(times))
+        extra = [x for x in (p.get("target") and f"target {p['target']}", p.get("shoes") and f"shoes {p['shoes']}",
+                             p.get("fuel")) if x]
+        if extra:
+            tip.append(" · ".join(extra))
+    else:
+        tip += [l if len(l) <= 70 else l[:69] + "…" for l in r.get("lines", [])[:3]]
+    later = [f"{x['day']:%a %-d}  {name(x)}"
+             + ("  (plan ready)" if x["status"] == "ready" else "  (key session)" if x["status"] in ("due", "late") else "")
+             for x in rows[1:4]]
+    if later:
+        tip.append("Next: " + " · ".join(later))
+    tip.append(("Click: the plan · " if p else "") + "Right click: running-coach · " + copy_line)
+    return {"show": True, "state": state, "when": when, "session": session, "target": target, "mark": mark,
+            "note": "no plan" if state == "late" else "", "tip": "\n".join(tip), "plan": (p or {}).get("path", ""),
+            "long": " · ".join(x for x in (session, target) if x)}
+
+
+EMPTY = {"show": True, "state": "stale", "when": "", "session": "", "target": "", "mark": "?", "note": "", "tip": "",
+         "plan": "", "long": ""}
+
+
+def focus_coach():
+    """Raise running-coach's herdr pane (scripts/agent-focus does the herdr and i3 part)."""
+    try:
+        agents = json.loads(subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True,
+                                           timeout=5).stdout)["result"]["agents"]
+        pane = next(a["pane_id"] for a in agents if a.get("name") == "running-coach")
+    except Exception:
+        return
+    launch([str(Path(__file__).resolve().parent / "agent-focus"), pane])
+
+
+def launch(argv):
+    if os.environ.get("RUNNEXT_DRY"):  # tests: print what would start instead of starting it
+        return print(" ".join(argv))
+    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, cwd=str(HOME))
+
+
+def main():
+    now = datetime.fromisoformat(os.environ["RUNNEXT_NOW"]) if os.environ.get("RUNNEXT_NOW") else datetime.now()
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "coach":
+        return focus_coach()
+    ct = coach_timer()
+    try:
+        out = build(now, ct)
+    except Exception:  # never break the bar; show a dim '?' instead
+        out = dict(EMPTY, session="run ?", long="run ?",
+                   tip="runnext failed: run ~/.config/eww/scripts/runnext in a terminal")
+    if cmd == "open" and out["plan"]:
+        launch([os.environ.get("TERMINAL", "ghostty"), "-e", "nvim", "-R", out["plan"]])
+    elif not cmd:
+        print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

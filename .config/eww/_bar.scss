@@ -46,3 +46,19 @@
 .pb .power .pb-icon { color: $red; }
 // tray: 26 px icons, 7 px of margin each side; an empty tray is 0 px
 .pb .tray image { margin: 0 7px; }
+
+// run pill (run-pill in bar.yuck, scripts/runnext). Glyphs from Symbols Nerd Font (v3 code points). Muted text is
+// the foreground mixed into the background, so it follows the light and dark themes.
+.pb .run-icon, .pb .mark-icon { font-family: "Symbols Nerd Font"; letter-spacing: 0; }
+.pb .run-icon { color: $accent; }
+.pb.run .sess { color: mix($fg, $bg, 62%); }
+.pb.run .tgt { color: $accent; }
+.pb.run.ready .mark-icon { color: $green; }
+.pb.run.due .mark-icon, .pb.run.stale .mark-icon, .pb.run.stale .pb-text { color: $base03; }
+.pb.run.late label { color: $orange; }
+// the right group's 14 px gap, kept when a long event pushes the date and run pills against it
+.pill.pb.run { margin-right: 14px; }
+
+// tooltips (the run pill's, the popups' buttons): `* { all: unset }` leaves GTK's tooltip without a background
+tooltip { background-color: $bg; border: 2px solid $base02; border-radius: 14px; }
+tooltip label { font-size: 18px; color: $fg; padding: 10px 14px; }
