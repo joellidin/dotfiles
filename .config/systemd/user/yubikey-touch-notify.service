@@ -1,5 +1,5 @@
 [Unit]
-Description=yubikey-touch-notify: a "Touch your YubiKey" card while gpg waits for a touch
+Description=yubikey-touch-notify: a "Touch your YubiKey" card while gpg or a security-key login (ssh) waits for a touch
 # Started by i3 (exec in ~/.config/i3/config): i3 sessions here never reach graphical-session.target. Connecting to
 # the detector's socket starts yubikey-touch-detector.service (apt; see its no-ssh-proxy.conf drop-in).
 Wants=yubikey-touch-detector.socket
