@@ -62,3 +62,6 @@
 // tooltips (the run pill's, the popups' buttons): `* { all: unset }` leaves GTK's tooltip without a background
 tooltip { background-color: $bg; border: 2px solid $base02; border-radius: 14px; }
 tooltip label { font-size: 18px; color: $fg; padding: 10px 14px; }
+
+// agent drift in the agents pill (bar.yuck, ~/.local/bin/agent-drift): orange like the run pill's overdue warning
+.ag.drift { color: $orange; }

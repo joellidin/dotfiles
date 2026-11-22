@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""agent-drift: read-only check that the laptop's agents still run the way Joel set them up.
+
+Warns about:
+  - a Codex agent in herdr started without --no-daemon (Heeler can't attach to it; brain, 20 Nov)
+  - a Codex ~/.codex/AGENTS.md brain block that differs from ~/notes/reference/joel-brain.md (brain-sync not run)
+    or a ~/.claude/CLAUDE.md without the brain import; the same for the shared rules (~/notes/reference/agent-rules.md)
+  - a shared skill (~/.agents/skills/<name>) whose Claude copy in ~/.claude/skills is missing or stale (brain-sync --local)
+  - a lead folder (~/agents/<lead>) whose brief isn't in AGENTS.md, or whose CLAUDE.md doesn't start with @AGENTS.md
+  - Claude Code, Codex CLI or Codex daemon versions that changed since the last accepted baseline
+    (Joel's rule: an agent's version changes only on his go)
+  - an update switch that is gone: DISABLE_AUTOUPDATER in ~/.claude/settings.json, check_for_update_on_startup in
+    ~/.codex/config.toml, autoUpdateEnabled in ~/.codex/app-server-daemon/settings.json
+  - the Codex fallback that reads CLAUDE.md where there is no AGENTS.md (project_doc_fallback_filenames) gone
+
+It never changes a setting or an agent. Plan: ~/notes/projects/laptop-config/agent-config-plan.md
+
+  agent-drift                    the warnings as text, "ok" when there are none (for chief)
+  agent-drift --json             {"count", "items", "tip"} for the bar (defpoll drift in ~/.config/eww/bar.yuck)
+  agent-drift accept-versions    record today's versions as accepted (after an update Joel asked for)
+
+The first run records the versions it finds as the baseline. State: ~/.local/state/agent-drift/versions.json
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HOME = Path.home()
+BRAIN = HOME / "notes/reference/joel-brain.md"
+CODEX = HOME / ".codex"
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "agent-drift/versions.json"
+RULES = HOME / "notes/reference/agent-rules.md"
+BEGIN, END = "<!-- joel-brain:begin", "<!-- joel-brain:end -->"
+RULES_BEGIN, RULES_END = "<!-- agent-rules:begin", "<!-- agent-rules:end -->"
+SKILLS_SRC, SKILLS_DEST, SKILL_MARKER = HOME / ".agents/skills", HOME / ".claude/skills", ".managed-by-brain-sync"
+LEADS = HOME / "agents"
+NAMES = {"claude": "Claude Code", "codex_cli": "Codex CLI", "codex_daemon": "Codex daemon"}
+
+
+def herdr(*args):
+    try:
+        out = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=10)
+        return json.loads(out.stdout)["result"]
+    except Exception:
+        return None
+
+
+def codex_without_flag():
+    """Codex agents whose codex process has no --no-daemon in its argv."""
+    res = herdr("agent", "list")
+    if res is None:
+        return []
+    items = []
+    for a in res.get("agents", []):
+        if a.get("agent") != "codex":
+            continue
+        info = herdr("pane", "process-info", "--pane", a["pane_id"]) or {}
+        procs = (info.get("process_info") or {}).get("foreground_processes") or []
+        codex = [p for p in procs if p.get("name") == "codex" or Path(str((p.get("argv") or [""])[0])).name == "codex"]
+        if codex and not any("--no-daemon" in (p.get("argv") or []) for p in codex):
+            who = a.get("name") or f"{a['pane_id']} ({Path(a.get('cwd', '')).name})"
+            items.append(f"{who}: Codex without --no-daemon")
+    return items
+
+
+def managed_block(text, begin, end):
+    """The body of a brain-sync block in ~/.codex/AGENTS.md, or None."""
+    if begin in text and end in text:
+        return text.split(begin, 1)[1].split("-->", 1)[1].split(end, 1)[0].strip()
+    return None
+
+
+def brain_blocks():
+    items = []
+    try:
+        brain = BRAIN.read_text().strip()
+    except OSError:
+        return [f"no brain file at {BRAIN}"]
+    rules = RULES.read_text().strip() if RULES.is_file() else None
+    agents = CODEX / "AGENTS.md"
+    if agents.exists():
+        text = agents.read_text()
+        block = managed_block(text, BEGIN, END)
+        if block is None:
+            items.append("Codex AGENTS.md has no brain block (run brain-sync)")
+        elif block != brain:
+            items.append("Codex AGENTS.md brain block is out of date (run brain-sync)")
+        if rules is not None:
+            block = managed_block(text, RULES_BEGIN, RULES_END)
+            if block is None:
+                items.append("Codex AGENTS.md has no shared-rules block (run brain-sync --local)")
+            elif block != rules:
+                items.append("Codex AGENTS.md shared-rules block is out of date (run brain-sync --local)")
+    claude_md = HOME / ".claude/CLAUDE.md"
+    try:
+        lines = [l.strip() for l in claude_md.read_text().splitlines()]
+        if "@~/notes/reference/joel-brain.md" not in lines:
+            items.append("~/.claude/CLAUDE.md lacks the brain import (run brain-sync)")
+        if rules is not None and "@~/notes/reference/agent-rules.md" not in lines:
+            items.append("~/.claude/CLAUDE.md lacks the shared-rules import (run brain-sync --local)")
+    except OSError:
+        items.append("no ~/.claude/CLAUDE.md (run brain-sync)")
+    return items
+
+
+def skill_tree(root):
+    return {str(f.relative_to(root)): f.read_bytes() for f in sorted(root.rglob("*"))
+            if f.is_file() and f.name != SKILL_MARKER and "__pycache__" not in f.parts}
+
+
+def shared_skills():
+    """Each ~/.agents/skills/<name> must have an identical managed copy in ~/.claude/skills (brain-sync --local)."""
+    if not SKILLS_SRC.is_dir():
+        return []
+    items = []
+    for src in sorted(p for p in SKILLS_SRC.iterdir() if (p / "SKILL.md").is_file()):
+        dest = SKILLS_DEST / src.name
+        if not dest.is_dir():
+            items.append(f"shared skill {src.name} has no Claude copy (run brain-sync --local)")
+        elif not (dest / SKILL_MARKER).exists():
+            items.append(f"~/.claude/skills/{src.name} is a Claude-only skill with a shared skill's name")
+        elif skill_tree(src) != skill_tree(dest):
+            items.append(f"Claude copy of shared skill {src.name} is out of date (run brain-sync --local)")
+    return items
+
+
+def lead_folders():
+    """~/agents/<lead>: the brief lives in AGENTS.md and CLAUDE.md is only @AGENTS.md (Joel's answer c, 20 Nov)."""
+    items = []
+    if not LEADS.is_dir():
+        return items
+    for d in sorted(p for p in LEADS.iterdir() if p.is_dir()):
+        claude, agents = d / "CLAUDE.md", d / "AGENTS.md"
+        if claude.is_file() and not agents.is_file():
+            items.append(f"{d.name}: brief only in CLAUDE.md, Codex can't read it (move it to AGENTS.md)")
+        elif claude.is_file():
+            # the brain (20 Nov): CLAUDE.md starts with @AGENTS.md and adds only Claude-only notes
+            lines = [l.strip() for l in claude.read_text().splitlines() if l.strip()]
+            if not lines or lines[0] != "@AGENTS.md":
+                items.append(f"{d.name}: CLAUDE.md doesn't start with @AGENTS.md (the brief belongs in AGENTS.md)")
+    return items
+
+
+def release(link):
+    """'0.170.0' from .../releases/0.170.0-x86_64-unknown-linux-musl, '2.1.329' from .../versions/2.1.329."""
+    try:
+        name = Path(os.path.realpath(link)).name if Path(link).name != "current" else Path(os.readlink(link)).name
+    except OSError:
+        return None
+    m = re.match(r"\d+\.\d+\.\d+", name)
+    return m[0] if m else None
+
+
+def versions():
+    return {"claude": release(HOME / ".local/bin/claude"),
+            "codex_cli": release(CODEX / "packages/standalone/current"),
+            "codex_daemon": release(CODEX / "packages/app-server-daemon/current")}
+
+
+def version_changes(now):
+    try:
+        accepted = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        save(now)
+        return []
+    return [f"{NAMES[k]} {accepted.get(k)} -> {v}, not accepted (agent-drift accept-versions after Joel's go)"
+            for k, v in now.items() if v and accepted.get(k) and v != accepted.get(k)]
+
+
+def save(now):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(now, indent=1) + "\n")
+
+
+def switches():
+    items = []
+    try:
+        env = json.loads((HOME / ".claude/settings.json").read_text()).get("env", {})
+        if env.get("DISABLE_AUTOUPDATER") not in ("1", "true"):
+            items.append("Claude auto-updates are on (DISABLE_AUTOUPDATER missing in ~/.claude/settings.json)")
+    except (OSError, ValueError):
+        items.append("can't read ~/.claude/settings.json")
+    try:
+        cfg = tomllib.loads((CODEX / "config.toml").read_text())
+        if cfg.get("check_for_update_on_startup") is not False:
+            items.append("Codex update prompt is on (check_for_update_on_startup missing in ~/.codex/config.toml)")
+        if "CLAUDE.md" not in (cfg.get("project_doc_fallback_filenames") or []):
+            items.append("Codex no longer reads CLAUDE.md as a fallback (project_doc_fallback_filenames in ~/.codex/config.toml)")
+    except (OSError, ValueError):
+        items.append("can't read ~/.codex/config.toml")
+    try:
+        if json.loads((CODEX / "app-server-daemon/settings.json").read_text()).get("autoUpdateEnabled") is not False:
+            items.append("Codex daemon auto-updates are on (autoUpdateEnabled in ~/.codex/app-server-daemon/settings.json)")
+    except (OSError, ValueError):
+        items.append("can't read ~/.codex/app-server-daemon/settings.json")
+    return items
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["accept-versions"]:
+        now = versions()
+        save(now)
+        print("accepted:", ", ".join(f"{NAMES[k]} {v}" for k, v in now.items()))
+        return
+    items = (codex_without_flag() + brain_blocks() + shared_skills() + lead_folders()
+             + version_changes(versions()) + switches())
+    if args == ["--json"]:
+        tip = "\n".join(items) if items else ""
+        print(json.dumps({"count": len(items), "items": items, "tip": tip}))
+    elif not args:
+        print("\n".join(items) if items else "ok")
+    else:
+        sys.exit("usage: agent-drift [--json | accept-versions]")
+
+
+if __name__ == "__main__":
+    main()
