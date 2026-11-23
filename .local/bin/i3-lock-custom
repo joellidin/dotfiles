@@ -3,10 +3,30 @@
 
 set -euo pipefail
 
+# Only this shell and the locker keep the sleep inhibitor. Helpers must not inherit it.
+sleep_fd=${XSS_SLEEP_LOCK_FD:-}
+manual=true
+if [ -n "$sleep_fd" ]; then
+  if [[ ! $sleep_fd =~ ^[0-9]+$ ]] || [ ! -e "/proc/$$/fd/$sleep_fd" ]; then
+    echo "i3-lock-custom: invalid sleep lock descriptor; locking without it" >&2
+    sleep_fd=
+    unset XSS_SLEEP_LOCK_FD
+  else
+    manual=false
+  fi
+fi
+close_sleep_fd() {
+  if [ -n "$sleep_fd" ]; then exec {sleep_fd}>&-; sleep_fd=; fi
+  unset XSS_SLEEP_LOCK_FD
+}
+helper() {
+  if [ -n "$sleep_fd" ]; then "$@" {sleep_fd}>&-; else "$@"; fi
+}
+
 # The cached lock image follows the wallpaper: setbg and the theme hook rebuild it in the background
 # (~/.local/bin/lockscreen-cache). Here that is a no-op, a short wait for a rebuild still running, or a rebuild
 # when bg changed some other way. Never let a failed check stop the lock.
-"$HOME/.local/bin/lockscreen-cache" || true
+helper "$HOME/.local/bin/lockscreen-cache" || true
 
 # i3lock cannot lock while another X client holds the keyboard or pointer: it says "Cannot grab pointer/keyboard",
 # and the screen blanks but stays unlocked. rofi holds both while a menu or card is open, the SSH and gpg PIN cards
@@ -16,28 +36,109 @@ set -euo pipefail
 close_rofi() {
   local p pids=()
   [ -n "${DISPLAY:-}" ] || return 0
-  for p in $(pgrep -u "$UID" -x rofi); do
-    if grep -qzxF "DISPLAY=$DISPLAY" "/proc/$p/environ" 2>/dev/null; then pids+=("$p"); fi
+  for p in $(close_sleep_fd; pgrep -u "$UID" -x rofi); do
+    if helper grep -qzxF "DISPLAY=$DISPLAY" "/proc/$p/environ" 2>/dev/null; then pids+=("$p"); fi
   done
   [ ${#pids[@]} -gt 0 ] || return 0
   kill -TERM "${pids[@]}" 2>/dev/null || true
-  for _ in {1..20}; do kill -0 "${pids[@]}" 2>/dev/null || return 0; sleep 0.1; done
+  for _ in {1..20}; do kill -0 "${pids[@]}" 2>/dev/null || return 0; helper sleep 0.1; done
   kill -KILL "${pids[@]}" 2>/dev/null || true
 }
 
-# Lock with the cached image. betterlockscreen exits 0 even when i3lock could not grab, so i3lock's message is what
-# tells a failed try from an unlock. Something other than rofi can hold the grab for a moment (a drag, a card that
-# opened again), so try 4 times, about 2.5 s each and 1 s apart, then give up. i3lock writes to a file, not a pipe,
-# so nothing else can end the lock; the file is passed on to stderr after each try.
-err=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/i3-lock-custom.XXXXXX" 2>/dev/null) || err=/dev/null
-trap '[ "$err" = /dev/null ] || rm -f "$err"' EXIT
+# These are betterlockscreen -l blur's current arguments, in the same order. There are no local rc overrides.
+image="${XDG_CACHE_HOME:-$HOME/.cache}/betterlockscreen/current/lock_blur.png"
+lock_args=(
+  -i "$image" --color 000000ff -S 0
+  --ind-pos=x+310:y+h-80 --radius=25 --ring-width=5
+  --inside-color=00000000 --ring-color=ffffffff --separator-color=00000000
+  --insidever-color=00000000 --insidewrong-color=d23c3dff
+  --ringver-color=ffffffff --ringwrong-color=ffffffff --line-uses-inside
+  --keyhl-color=d23c3dff --bshl-color=d23c3dff --clock --force-clock
+  --time-pos=ix-265:iy-10 --time-align 1 --time-str %H:%M:%S
+  --time-color=ffffffff --time-font=sans-serif --time-size=32 --date-str ""
+  --greeter-pos=ix-265:iy+12 --greeter-align 1 --greeter-text "Type password to unlock..."
+  --greeter-color=ffffffff --greeter-font=sans-serif --greeter-size=16
+  --layout-pos=ix-265:iy+32 --layout-align 1 --layout-color=ffffffff --layout-font=sans-serif --layout-size=12
+  --verif-pos=ix+35:iy-34 --verif-align 2 --verif-text=Verifying...
+  --verif-color=ffffffff --verif-font=sans-serif --verif-size=12
+  --wrong-pos=ix+24:iy-34 --wrong-align 2 --wrong-text=Failure!
+  --wrong-color=d23c3dff --wrong-font=sans-serif --wrong-size=12
+  --modif-pos=ix+45:iy+43 --modif-align 2 --modif-size=12 --modif-color=d23c3dff
+  --noinput-text= --pass-media-keys --pass-screen-keys --pass-volume-keys --pass-power-keys -n
+)
+
+# Match betterlockscreen's pause behavior, leaving an already paused dunst alone.
+# Save all three DPMS timeouts so they can be restored after each attempt.
+dunst_changed=false
+dpms_changed=false
+dpms_timeouts=()
+restore_session() {
+  if $dpms_changed; then helper xset dpms "${dpms_timeouts[@]}" || true; dpms_changed=false; fi
+  if $dunst_changed; then helper dunstctl set-paused false || true; dunst_changed=false; fi
+}
+prepare_session() {
+  local query line enabled=false paused
+  dpms_timeouts=()
+  query=$(close_sleep_fd; xset q) || query=
+  while IFS= read -r line; do
+    if [[ $line =~ Standby:[[:space:]]+([0-9]+)[[:space:]]+Suspend:[[:space:]]+([0-9]+)[[:space:]]+Off:[[:space:]]+([0-9]+) ]]; then
+      dpms_timeouts=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}")
+    fi
+    if [[ $line == *'DPMS is Enabled'* ]]; then enabled=true; fi
+  done <<< "$query"
+  if $enabled && [ ${#dpms_timeouts[@]} -eq 3 ]; then
+    if helper xset dpms 300; then dpms_changed=true; fi
+  fi
+  if command -v dunstctl >/dev/null && helper pgrep -x dunst >/dev/null; then
+    paused=$(close_sleep_fd; dunstctl is-paused) || paused=
+    if [ "$paused" = false ]; then
+      if helper dunstctl set-paused true; then dunst_changed=true; fi
+    fi
+  fi
+  return 0
+}
+
+# Something other than rofi can hold input briefly. Keep four tries, with the same i3lock timeout and 1 s gaps.
+# Keep stderr in a file so a reader cannot end the lock by closing a pipe.
+err=$(close_sleep_fd; mktemp "${XDG_RUNTIME_DIR:-/tmp}/i3-lock-custom.XXXXXX" 2>/dev/null) || err=/dev/null
+cleanup() {
+  close_sleep_fd
+  restore_session
+  [ "$err" = /dev/null ] || rm -f "$err"
+}
+trap cleanup EXIT
 for try in 1 2 3 4; do
   close_rofi || true
+  prepare_session
+  ready=false
+  /usr/local/bin/i3lock-color "${lock_args[@]}" 2>"$err" &
+  locker_pid=$!
+  # i3lock closes its descriptor after mapping and grabbing input. An exiting child is not ready:
+  # /proc/PID/exe disappears before exit closes its descriptors, even before it becomes a zombie.
+  while [ -n "$sleep_fd" ] && kill -0 "$locker_pid" 2>/dev/null; do
+    if [ ! -e "/proc/$locker_pid/fd/$sleep_fd" ]; then
+      if IFS= read -r child_stat 2>/dev/null <"/proc/$locker_pid/stat"; then
+        child_state=${child_stat##*) }
+        child_state=${child_state%% *}
+        if [[ $child_state != Z && $child_state != X && -e /proc/$locker_pid/exe ]] && kill -0 "$locker_pid" 2>/dev/null; then
+          ready=true
+          close_sleep_fd
+          break
+        fi
+      fi
+    fi
+    helper sleep 0.02
+  done
   rc=0
-  betterlockscreen -l blur 2>"$err" || rc=$?
-  cat "$err" >&2 || true
-  grep -q 'Cannot grab' "$err" || exit "$rc"
-  if [ "$try" -lt 4 ]; then sleep 1; fi
+  wait "$locker_pid" || rc=$?
+  restore_session
+  helper cat "$err" >&2 || true
+  if ! helper grep -q 'Cannot grab' "$err"; then
+    # The old wrapper returned 0 when a live lock was terminated. Retain that for manual/test cleanup.
+    if [ "$rc" -eq 143 ] && { $manual || $ready; }; then rc=0; fi
+    exit "$rc"
+  fi
+  if [ "$try" -lt 4 ]; then helper sleep 1; fi
 done
 echo "i3-lock-custom: not locked, another X client holds the keyboard or pointer" >&2
 exit 1
