@@ -4,11 +4,12 @@
   an event starting within the hour   {"text": "Standup in 12m", "kind": "near"}, "soon" from 10 minutes before
   else one running now                {"text": "Deep work until 15:30", "kind": "now"} (shown dimmed)
   else                                {"text": "", "kind": ""}, which hides the segment
-An event starting within 10 minutes wins over a running one."""
+An event starting within 10 minutes wins over a running one.
+Runna's calendar (source "runna") is left out: the run pill beside it already shows the next run. The popup keeps it."""
 import datetime as dt, json, os
 cache = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "eww/calendar.json")
 try:
-    events = json.load(open(cache)).get("events", [])
+    events = [e for e in json.load(open(cache)).get("events", []) if e.get("source") != "runna"]
 except Exception:
     events = []
 now = dt.datetime.now().astimezone()
