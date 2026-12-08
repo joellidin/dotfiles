@@ -77,3 +77,7 @@ export PULS_MCP_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/health/mcp_token
 export PATH=$GOPATH/bin:$HOME/.local/share/mise/shims:$HOME/.local/share/npm/bin:$PATH
 
 . $CARGO_HOME/env
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/joel-lidin/.local/bin:$PATH"
