@@ -63,5 +63,14 @@
 tooltip { background-color: $bg; border: 2px solid $base02; border-radius: 14px; }
 tooltip label { font-size: 18px; color: $fg; padding: 10px 14px; }
 
+// tray menus (right-click a tray icon; eww draws them with GTK): `* { all: unset }` strips GTK's menu styling, which
+// drew Discord's 4 items on top of each other in a window one item tall (eww #1067). Radius 8 = picom's window radius.
+.tray menu { background-color: $bg; border: 2px solid $base02; border-radius: 8px; padding: 6px 0; }
+.tray menu menuitem { padding: 0 18px; min-height: 40px; }
+.tray menu menuitem:hover { background-color: $base01; }
+.tray menu menuitem label { font-size: 18px; color: $fg; }
+.tray menu menuitem:disabled label { color: $base03; }
+.tray menu separator { min-height: 2px; margin: 6px 0; background-color: $base02; }
+
 // agent drift in the agents pill (bar.yuck, ~/.local/bin/agent-drift): orange like the run pill's overdue warning
 .ag.drift { color: $orange; }
