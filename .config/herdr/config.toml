@@ -122,3 +122,15 @@ description = "sessionizer"
 width = "75%"
 height = "75%"
 command = '"$HOME/.local/bin/herdr-sessionizer"'
+
+# Jump to the chief workspace (C for chief). It looks the workspace up by its label "chief" at each press, so it
+# keeps working when the workspace id or number changes; herdr has no focus-by-label action of its own
+# (switch_workspace only takes positions 1-9). Nothing happens if no workspace is labelled chief.
+[[keys.command]]
+key = "prefix+shift+c"
+type = "shell"
+description = "go to chief"
+command = '''
+ws=$("$HERDR_BIN_PATH" workspace list | jq -r 'first(.result.workspaces[] | select(.label == "chief") | .workspace_id) // empty')
+[ -n "$ws" ] && "$HERDR_BIN_PATH" workspace focus "$ws"
+'''
