@@ -1,70 +1,153 @@
 #!/usr/bin/env python3
 """Wi-Fi for the eww popup.
-  (no args)               JSON {enabled, active, networks:[{ssid, signal, bars, security, known, active}]} (max 12)
+  (no args)               JSON {enabled, active, networks:[{id, ssid, signal, bars, security, known, active}]} (max 12).
+                          id is the SSID as hex, so the row's onclick passes it with no shell quoting. known means a
+                          saved profile for the SSID can be used on this Wi-Fi device (one pinned to another adapter
+                          does not count, so that network is offered as new).
   refresh                 push a fresh list into eww
   rescan                  ask for a scan and refresh the list for ~9 s with the spinner on (never automatic)
-  connect SSID MODE       MODE known|open|new; for `new` the password is asked with rofi. The popup shows
-                          "Connecting to ..." with a spinner, then "Connected to ..." or the reason it failed."""
-import json, os, subprocess, sys, time
+  connect ID              ID is the hex SSID from the list; the script finds the network itself. Saved: brought up by
+                          uuid; if its password is missing or wrong, rofi asks and it retries once. New and secured: rofi
+                          asks first. The password reaches nmcli on stdin only (never argv, eww, logs or notifications).
+                          The popup shows "Connecting to ..." with a spinner, then the result; failures, a cancelled
+                          prompt and a click while another attempt runs also go to notify-send."""
+import json, os, re, subprocess, sys, time
 EWW = os.path.expanduser("~/.local/bin/eww")
-def run(*a, timeout=60):
-    try: return subprocess.run(a, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired: return None
+ROFI_THEME = os.path.expanduser("~/.config/rofi/password.rasi")
+# nmcli failures that mean the saved password is missing or wrong
+NEEDS_PASSWORD = ("secret", "no agents", "password", "psk", "authenticat", "supplicant", "handshake")
+def run(*a, timeout=60, inp=None, env=None):
+    try: return subprocess.run(a, input=inp, capture_output=True, text=True, timeout=timeout, env=env)
+    except (subprocess.TimeoutExpired, OSError): return None
 def out(*a, timeout=60):
     r = run(*a, timeout=timeout); return r.stdout if r else ""
-def eww(*kv): subprocess.run([EWW, "update", *kv], capture_output=True)
-def listing(rescan="no"):
-    enabled = "enabled" in out("nmcli", "-t", "radio", "wifi")
-    known = set(out("nmcli", "-t", "-f", "NAME", "connection", "show").splitlines())
-    nets, seen, active = [], set(), ""
+def eww(*kv): run(EWW, "update", *kv)
+def notify(msg): run("notify-send", "-i", "network-wireless", "Wi-Fi", msg, timeout=10)
+def blocks(first, *a):
+    """`nmcli -t --escape no -f ... show` as one dict per device or profile (each starts at field `first`).
+    Split on the first ':' only, so SSIDs and MACs keep theirs."""
+    res = []
+    for line in out("nmcli", "-t", "--escape", "no", *a).splitlines():
+        k, _, v = line.partition(":")
+        if k == first: res.append({})
+        if res and k: res[-1][k] = v
+    return res
+def saved():
+    """{ssid: {uuid, psk}} for saved profiles usable on the Wi-Fi device: NetworkManager lists them as available there,
+    or their interface-name and MAC are empty or this device's. Of several for one SSID: available, then newest."""
+    dev = next((d for d in blocks("GENERAL.DEVICE", "-f", "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.HWADDR,CONNECTIONS.AVAILABLE-CONNECTION-PATHS",
+                                  "device", "show") if d.get("GENERAL.TYPE") == "wifi"), None)
+    cons = [l.split(":", 2) for l in out("nmcli", "-t", "-f", "UUID,TYPE,DBUS-PATH", "connection", "show").splitlines()]
+    path = {c[0]: c[2] for c in cons if len(c) == 3 and c[1] == "802-11-wireless"}
+    if not dev or not path: return {}
+    avail = set(re.findall(r"/org/freedesktop/NetworkManager/Settings/\d+", dev.get("CONNECTIONS.AVAILABLE-CONNECTION-PATHS", "")))
+    ifname, mac, best = dev["GENERAL.DEVICE"], dev.get("GENERAL.HWADDR", "").upper(), {}
+    for p in blocks("connection.uuid", "-f", "connection.uuid,connection.interface-name,connection.timestamp,802-11-wireless.ssid,"
+                    "802-11-wireless.mac-address,802-11-wireless-security.key-mgmt", "connection", "show", *[x for u in path for x in ("uuid", u)]):
+        u, ssid, here = p.get("connection.uuid", ""), p.get("802-11-wireless.ssid", ""), path.get(p.get("connection.uuid")) in avail
+        fits = p.get("connection.interface-name", "") in ("", ifname) and p.get("802-11-wireless.mac-address", "").upper() in ("", mac)
+        if not ssid or not (here or fits): continue
+        rank = (here, int(p.get("connection.timestamp") or 0))
+        if ssid not in best or rank > best[ssid][0]:
+            best[ssid] = (rank, {"uuid": u, "psk": p.get("802-11-wireless-security.key-mgmt") in ("wpa-psk", "sae")})
+    return {s: v for s, (_, v) in best.items()}
+def visible(prof, rescan="no"):
+    nets, seen = [], set()
     for line in out("nmcli", "-t", "--escape", "no", "-f", "ACTIVE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", rescan, timeout=30).splitlines():
         parts = line.split(":", 3)
         if len(parts) < 4 or not parts[3] or parts[3] in seen: continue
-        seen.add(parts[3]); sig = int(parts[1] or 0)
+        ssid = parts[3]; seen.add(ssid); sig = int(parts[1] or 0)
         bars = "▂▄▆█"[: max(1, (sig + 24) // 25)].ljust(4, "·")
-        nets.append({"ssid": parts[3], "signal": sig, "bars": bars, "security": parts[2].strip(),
-                     "known": parts[3] in known, "active": parts[0] == "yes"})
-        if parts[0] == "yes": active = parts[3]
+        nets.append({"id": ssid.encode().hex(), "ssid": ssid, "signal": sig, "bars": bars, "security": parts[2].strip(),
+                     "known": ssid in prof, "active": parts[0] == "yes"})
     nets.sort(key=lambda n: (not n["active"], -n["signal"]))
-    return {"enabled": enabled, "active": active, "networks": nets[:12]}
-cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-if cmd == "refresh":
-    eww("wifi=" + json.dumps(listing()))
-elif cmd == "rescan":
-    # ask NetworkManager for a scan (returns at once), then refresh the list a few times; never blocks over ~9 s
-    if out(EWW, "get", "wifi_scanning").strip() == "true": sys.exit(0)
-    eww("wifi_scanning=true")
-    run("nmcli", "device", "wifi", "rescan", timeout=5)
-    for _ in range(6):
-        time.sleep(1.5)
-        eww("wifi=" + json.dumps(listing()))
-    eww("wifi_scanning=false")
-elif cmd == "connect":
-    ssid, mode = sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "known")
-    if out(EWW, "get", "wifi_connecting").strip(): sys.exit(0)        # one attempt at a time
-    if mode == "active":                                               # already on it: do not reconnect
+    return nets
+def listing(rescan="no"):
+    enabled = "enabled" in out("nmcli", "-t", "radio", "wifi")
+    nets = visible(saved(), rescan)
+    return {"enabled": enabled, "active": next((n["ssid"] for n in nets if n["active"]), ""), "networks": nets[:12]}
+def ask(prompt):
+    """(password, "") from rofi, or (None, why) when cancelled or rofi failed."""
+    r = run("rofi", "-dmenu", "-password", "-theme", ROFI_THEME, "-p", prompt, timeout=600, inp="")
+    if r is not None and r.returncode == 0 and r.stdout.rstrip("\n"): return r.stdout.rstrip("\n"), ""
+    err = (r.stderr.strip().splitlines() or [""])[-1] if r else ""
+    if r is None: return None, "the password prompt did not open or timed out"
+    if r.returncode in (0, 1) and not err: return None, "no password entered"
+    return None, f"the password prompt failed (rofi exit {r.returncode}{': ' + err if err else ''})"
+def nm(*args, stdin="", wait=30, agent=False, pw=""):
+    """One nmcli connect: (ok, why). Any password is in stdin; why is stderr's Error: line (with --ask, stdout holds the prompt)."""
+    r = run("nmcli", *(["--ask"] if agent else []), "--wait", str(wait), *args, timeout=wait + 15, inp=stdin,
+            env=dict(os.environ, INPUTRC="/dev/null"))                 # no readline key bindings between rofi and nmcli
+    if r is not None and r.returncode == 0: return True, ""
+    lines = [l.strip() for l in (r.stderr.splitlines() if r else []) if l.strip()]   # nmcli puts a Hint: line after Error:
+    why = "timed out" if r is None else ([l for l in lines if l.startswith("Error:")]
+                                         or [l for l in lines if not l.startswith(("Hint:", "Warning:"))] or ["failed"])[-1]
+    why = why.replace("Error: ", "").split("(")[0].strip().rstrip(".") or "failed"
+    if pw and pw in why: why = "failed"
+    if pw and any(w in why.lower() for w in NEEDS_PASSWORD + ("timeout", "timed out")): why += " (wrong password?)"
+    return False, why
+def attempt(ssid, net, prof):
+    """Connect to one clicked network: (popup message, kind)."""
+    if net is None: return f"Could not connect to {ssid}: not in range any more", "err"
+    p = prof.get(ssid)
+    if p:
+        ok, why = nm("connection", "up", "uuid", p["uuid"])
+        if ok or not p["psk"] or not any(w in why.lower() for w in NEEDS_PASSWORD):
+            return (f"Connected to {ssid}", "ok") if ok else (f"Could not connect to {ssid}: {why}", "err")
+        eww(f"wifi_msg=The saved password for {ssid} did not work")
+        pw, why = ask(f"New password for {ssid}")
+        if pw is None: return f"Not connecting to {ssid}: {why}", "err"
+        eww(f"wifi_msg=Connecting to {ssid}")
+        # passwd-file reads backslash escapes and strips unescaped edge spaces, so escape those
+        line = "802-11-wireless-security.psk:" + pw.replace("\\", "\\\\").replace(" ", "\\ ").replace("\t", "\\t") + "\n"
+        ok, why = nm("connection", "up", "uuid", p["uuid"], "passwd-file", "/dev/stdin", stdin=line, wait=45, pw=pw)
+    elif net["security"]:
+        pw, why = ask(f"Password for {ssid}")
+        if pw is None: return f"Not connecting to {ssid}: {why}", "err"
+        eww(f"wifi_msg=Connecting to {ssid}")
+        # device wifi connect has no passwd-file: --ask makes nmcli's agent read the password from stdin; NetworkManager
+        # then saves it in the new profile (agent secrets are kept when the user may modify system connections)
+        ok, why = nm("device", "wifi", "connect", ssid, stdin=pw + "\n", agent=True, pw=pw)
+    else:
+        ok, why = nm("device", "wifi", "connect", ssid)
+    return (f"Connected to {ssid}", "ok") if ok else (f"Could not connect to {ssid}: {why}", "err")
+def connect(hexid):
+    try: ssid = bytes.fromhex(hexid).decode()
+    except ValueError: notify(f"Could not connect: bad network id {hexid[:40]!r}"); return
+    busy = out(EWW, "get", "wifi_connecting").strip()
+    if busy: notify(f"Still connecting to {busy}. Click {ssid} again when that is done."); return   # one attempt at a time
+    prof = saved()
+    net = next((n for n in visible(prof) if n["ssid"] == ssid), None)
+    if net and net["active"]:                                          # already on it: do not reconnect
         msg = f"Already connected to {ssid}"
         eww(f"wifi_msg={msg}", "wifi_msg_kind=ok"); time.sleep(3)
         if out(EWW, "get", "wifi_msg").strip() == msg: eww("wifi_msg=", "wifi_msg_kind=")
-        sys.exit(0)
-    pw = ""
-    if mode == "new":
-        r = run("rofi", "-dmenu", "-password", "-theme", os.path.expanduser("~/.config/rofi/password.rasi"), "-p", f"Password for {ssid}", timeout=600)
-        if not r or r.returncode != 0 or not r.stdout.strip(): sys.exit(0)
-        pw = r.stdout.rstrip("\n")
-    msg = f"Connecting to {ssid}"
-    eww(f"wifi_connecting={ssid}", f"wifi_msg={msg}", "wifi_msg_kind=busy")
-    args = ["nmcli", "--wait", "30", "device", "wifi", "connect", ssid] + (["password", pw] if pw else [])
-    if mode == "known": args = ["nmcli", "--wait", "30", "connection", "up", "id", ssid]
-    r = run(*args, timeout=45)
-    if r is not None and r.returncode == 0:
-        msg, kind = f"Connected to {ssid}", "ok"
-    else:
-        why = "timed out" if r is None else ((r.stderr or r.stdout).strip().splitlines() or ["failed"])[-1]
-        why = why.replace("Error: ", "").split("(")[0].strip().rstrip(".")
-        msg, kind = f"Could not connect to {ssid}: {why}", "err"
-    eww("wifi_connecting=", f"wifi_msg={msg}", f"wifi_msg_kind={kind}", "wifi=" + json.dumps(listing()))
+        return
+    eww(f"wifi_connecting={ssid}", f"wifi_msg=Connecting to {ssid}", "wifi_msg_kind=busy")
+    msg, kind = f"Could not connect to {ssid}: the wifi script failed", "err"
+    try: msg, kind = attempt(ssid, net, prof)
+    finally:                                                           # a crash must not block later clicks
+        eww("wifi_connecting=", f"wifi_msg={msg}", f"wifi_msg_kind={kind}")
+        if kind == "err": notify(msg)
+    eww("wifi=" + json.dumps(listing()))
     time.sleep(6)
     if out(EWW, "get", "wifi_msg").strip() == msg: eww("wifi_msg=", "wifi_msg_kind=")
-else:
-    print(json.dumps(listing()))
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "refresh":
+        eww("wifi=" + json.dumps(listing()))
+    elif cmd == "rescan":
+        # ask NetworkManager for a scan (returns at once), then refresh the list a few times; never blocks over ~9 s
+        if out(EWW, "get", "wifi_scanning").strip() == "true": return
+        eww("wifi_scanning=true")
+        run("nmcli", "device", "wifi", "rescan", timeout=5)
+        for _ in range(6):
+            time.sleep(1.5)
+            eww("wifi=" + json.dumps(listing()))
+        eww("wifi_scanning=false")
+    elif cmd == "connect":
+        connect(sys.argv[2] if len(sys.argv) > 2 else "")
+    else:
+        print(json.dumps(listing()))
+if __name__ == "__main__":
+    main()

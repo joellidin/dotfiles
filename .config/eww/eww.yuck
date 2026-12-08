@@ -258,8 +258,9 @@
 
 ;; ---------- wi-fi ----------
 (defwidget net-row [n]
-  (eventbox :cursor "pointer" :timeout "120s"
-            :onclick "scripts/wifi connect '${n.ssid}' ${n.active ? 'active' : n.known ? 'known' : (n.security == '' ? 'open' : 'new')}"
+  ;; n.id is the SSID as hex (shell-safe); setsid -f detaches, so eww's onclick time limit can't cut it off
+  (eventbox :cursor "pointer"
+            :onclick "setsid -f scripts/wifi connect ${n.id}"
     (box :class "net ${n.active ? 'active' : ''} ${wifi_connecting == n.ssid ? 'connecting' : ''}" :space-evenly false :spacing 16
       (label :class "bars" :text {n.bars})
       (label :class "ssid" :halign "start" :hexpand true :xalign 0 :limit-width 28 :text {n.ssid})
