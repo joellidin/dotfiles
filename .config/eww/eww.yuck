@@ -244,6 +244,9 @@
         (filter-chip :status "idle"    :label "idle"))
       (close-btn))
     (label :class "hint" :halign "start" :xalign 0 :text {agents_filter == "all" ? "blocked = waiting at a prompt, done = finished and not yet looked at. Click a chip to filter, a row to jump there." : "showing ${agents_filter} only, click the chip again for all"})
+    ;; what the wrench on the pill means (agent-drift, bar.yuck), so it isn't read as an agent waiting (Joel, 25 Nov)
+    (label :class "hint" :halign "start" :xalign 0 :visible {agents_filter == "all"}
+           :text " on the pill = agent setup drift (agent-drift), not an agent waiting. Hover it there for the list.")
     (label :class "empty" :visible {arraylength(agents) == 0} :text "no agents running")
     (scroll :vscroll true :hscroll false :height 760
       (box :orientation "v" :spacing 8 :space-evenly false

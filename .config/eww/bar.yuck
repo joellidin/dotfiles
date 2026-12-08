@@ -36,8 +36,9 @@
           (label :class "ag done"    :visible {agentcount.done > 0}    :text " ${agentcount.done}")
           (label :class "ag working" :visible {agentcount.working > 0} :text " ${agentcount.working}")
           ;; agent drift (~/.local/bin/agent-drift): Codex without --no-daemon, a stale brain block, an agent version
-          ;; that changed without Joel's go, an update switch gone. Orange count; hover lists them.
-          (label :class "ag drift" :visible {drift.count > 0} :tooltip {drift.tip} :text " ${drift.count}")
+          ;; that changed without Joel's go, an update switch gone. Orange wrench and count; hover lists them. A wrench,
+          ;; not ⚠, so it doesn't read as an agent waiting (Joel, 25 Nov).
+          (label :class "ag drift" :visible {drift.count > 0} :tooltip {drift.tip} :text " ${drift.count}")
           (label :class "ag none"    :visible {agentcount.blocked + agentcount.done + agentcount.working == 0} :text "")))
       (eventbox :cursor "pointer" :timeout "5s" :onclick "scripts/kbd cycle"
         (box :class "pill kbd" (label :class "flag" :text kbd))))
