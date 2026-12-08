@@ -11,6 +11,9 @@ $SSH_ASKPASS_PROMPT:
   none      a notice only ("Confirm user presence for key ED25519-SK ...": touch the YubiKey). ssh kills the
             askpass with SIGTERM once the key was touched, or at once when the key needs a PIN first, so show a
             notification and close it then, even when the SIGTERM comes while it is still being sent.
+A card nobody answers closes after TIMEOUT (60 s) as if Escape was pressed: exit 1, nothing printed. While its prompt is
+open ssh-agent answers nothing, so a missed card would block every ssh through it. The touch notice gives up after the
+same time. $SSH_ASKPASS_ROFI_TIMEOUT (seconds, for tests) overrides it.
 Set in ~/.config/shell/profile (SSH_ASKPASS, SSH_ASKPASS_REQUIRE=prefer) and for the agent in
 ~/.config/systemd/user/ssh-agent.service.d/askpass.conf.
 Test: sh ~/.claude/plans/test-ssh-askpass-rofi.sh
@@ -28,6 +31,12 @@ THEME = os.path.expanduser("~/.config/rofi/password.rasi")
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "rofi-ssh-askpass.pid")
 CHOICE = "mainbox { children: [ badge-row, title-row, message, listview ]; } listview { lines: %d; }"
 EMBLEM = 'textbox-emblem { str: "%s"; }'
+TIMEOUT = 60  # seconds until an unanswered card counts as Escape and the touch notice gives up (Joel, 5 Dec)
+try:
+    if 0 < float(os.environ["SSH_ASKPASS_ROFI_TIMEOUT"]) <= 3600:
+        TIMEOUT = float(os.environ["SSH_ASKPASS_ROFI_TIMEOUT"])
+except (KeyError, ValueError):
+    pass
 
 
 def need_display():
@@ -77,13 +86,28 @@ def describe(prompt):
 
 
 def rofi(args, rows=None):
-    """Run rofi; return (exit code, stdout without its trailing newline)."""
+    """Run rofi; return (exit code, stdout without its trailing newline). Unanswered after TIMEOUT: end rofi with
+    SIGTERM (SIGKILL if it is still there 2 s later) and return (1, "") like Escape. rofi exits 0 with no output on
+    SIGINT, so its own exit code is not trusted then; its pid file and grab are left as after Escape."""
     # -no-click-to-exit: Joel wants the SSH card to stay open on a click outside it. config.rasi keeps
     # click-to-exit: true so menus (and the sudo/gpg cards) still close that way.
     # Lazy grab can fail with exit 0 and no answer; grab before opening so failure cancels.
     cmd = ["rofi", "-dmenu", "-no-lazy-grab", "-theme", THEME, "-pid", PIDFILE, "-no-click-to-exit"] + args
-    r = subprocess.run(cmd, input=rows if rows is not None else "", capture_output=True, text=True)
-    return r.returncode, r.stdout[:-1] if r.stdout.endswith("\n") else r.stdout
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        out = p.communicate(rows if rows is not None else "", timeout=TIMEOUT)[0]
+    except subprocess.TimeoutExpired:
+        p.terminate()
+        try:
+            p.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+        return 1, ""
+    except BaseException:  # as subprocess.run did: an interrupted askpass leaves no card behind
+        p.kill()
+        raise
+    return p.returncode, out[:-1] if out.endswith("\n") else out
 
 
 def mesg(detail, error=None):
@@ -137,7 +161,7 @@ def confirm(prompt):
 
 
 def notice(prompt):
-    """Touch request: a notification until ssh cancels it (SIGTERM), then close it. Gives up after 2 minutes.
+    """Touch request: a notification until ssh cancels it (SIGTERM), then close it. Gives up after TIMEOUT.
     The cancel can come at any time, even before the notice is sent (a key with a PIN: the agent's first try fails at
     once, about 20 ms in) or while notify-send is still sending. So the handlers go in first and only note the cancel:
     notify-send always runs to the end, as killing it after it sent would leave a notice whose id we never got."""
@@ -160,7 +184,7 @@ def notice(prompt):
     except (OSError, subprocess.SubprocessError):
         nid = ""
     if not cancelled:
-        select.select([wake_r], [], [], 120)  # a cancel before this select leaves its byte in the pipe
+        select.select([wake_r], [], [], TIMEOUT)  # a cancel before this select leaves its byte in the pipe
     if nid.isdigit():
         try:
             subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
